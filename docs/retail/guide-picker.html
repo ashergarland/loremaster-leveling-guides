@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loremaster Leveling Guides &middot; Guide selection drafts</title>
+<style>
+	:root {
+		color-scheme:dark;
+		--gold:#ffd984; --paper:#fff2d6; --pale:#c1e3fa; --dim:#9dbbd3;
+		--line:#31506a; --ink:#04192e; --mint:#88dfba;
+		font:15px/1.4 "Segoe UI",sans-serif;
+	}
+	* { box-sizing:border-box }
+	[hidden] { display:none !important }
+	body {
+		margin:0; color:var(--paper); min-height:100vh; padding:clamp(12px,4vh,48px) 16px;
+		background:radial-gradient(ellipse at 50% 42%,#173958 0,#081725 60%,#050b13 100%);
+	}
+	main { max-width:916px; margin:auto }
+	nav, header, .actions, .saved, .zone-heading { display:flex; align-items:center; justify-content:space-between; gap:12px }
+	nav { font-size:14px; padding:0 2px 15px; flex-wrap:wrap }
+	nav div { display:flex; gap:6px; flex-wrap:wrap; justify-content:center }
+	nav a { text-decoration:none; padding:7px 14px; color:var(--dim); border-bottom:2px solid transparent }
+	nav a[aria-current] { color:var(--paper); border-color:var(--gold) }
+	nav a:hover { color:white }
+	.label { font:650 11px/1.4 "Segoe UI",sans-serif; text-transform:uppercase; letter-spacing:.15em; color:var(--gold) }
+	nav .label, small { color:var(--dim) }
+	.window {
+		background:linear-gradient(140deg,#102f49,#071c31 54%,#09223b);
+		border:1px solid #be9557; outline:1px solid #574735; outline-offset:3px;
+		box-shadow:0 18px 50px #0009,inset 0 0 0 3px #051322,inset 0 0 0 4px #385369;
+		padding:5px; border-radius:7px;
+	}
+	header {
+		background:linear-gradient(#194360,#0c243b); padding:8px 18px;
+		border-bottom:1px solid #a4824e; color:var(--dim); font-size:14px;
+	}
+	.brand { display:flex; gap:11px; align-items:center; color:var(--gold); font:small-caps 21px Georgia,serif; letter-spacing:.04em }
+	.brand svg { width:39px; height:39px; flex:none }
+	h1,h2,h3,p { margin:0 }
+	h1,h2,h3,.title { font:normal 26px/1.18 Georgia,serif; text-wrap:balance }
+	h1 { font-size:30px }
+	h3 { font-size:21px }
+	p { color:var(--pale) }
+	button,input,select { color:inherit; font:inherit; border-radius:4px; min-width:0 }
+	button { cursor:pointer; border:1px solid transparent; background:none; padding:0 }
+	button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #88e9ff; outline-offset:2px }
+	.action {
+		background:linear-gradient(#214966,#102d47); color:var(--pale); padding:9px 19px;
+		font-weight:600; border:1px solid #608398; box-shadow:inset 0 0 0 2px #081b3070;
+	}
+	.primary {
+		background:linear-gradient(#ffe5a1,#ebb75f); color:#241806; border-color:#ffedba;
+		box-shadow:inset 0 0 0 2px #a96928,0 2px 8px #0006;
+	}
+	.action:hover { filter:brightness(1.15) }
+	.saved {
+		position:relative; isolation:isolate; padding:20px 24px; background:var(--ink); border-bottom:1px solid #728998;
+	}
+	.saved svg, .saved::after { position:absolute; inset:0 0 0 auto; height:100%; width:68%; z-index:-1 }
+	.saved::after {
+		content:""; width:100%;
+		background:linear-gradient(90deg,#061c34 32%,#061c34e8 43%,#091e3655 67%,#051a30a6);
+	}
+	.saved h1 { margin:6px 0; text-shadow:0 2px 5px black }
+	.saved p { color:white; text-shadow:0 1px 3px #000; font-size:14px }
+	.saved-actions { flex:none; display:grid; gap:7px; justify-items:center }
+	.browse-link { color:var(--pale); font-size:14px; text-underline-offset:3px }
+	.browse-link:hover { color:var(--gold) }
+	.columns { display:grid; grid-template-columns:40% 1fr; min-height:415px }
+	aside { background:#04192ecc; border-right:1px solid var(--line); padding:17px 14px }
+	.zone-heading { padding:0 5px 12px }
+	.zone-heading .label { color:var(--dim) }
+	input {
+		background:#031323; width:100%; border:1px solid var(--line);
+		padding:7px 10px; margin-bottom:9px; font-size:14px;
+	}
+	input::placeholder { color:#93b0c9 }
+	.row {
+		display:grid; width:100%; grid-template-columns:20px auto; padding:8px 6px; gap:8px;
+		color:var(--pale); font-size:14px; text-align:left; align-items:baseline;
+	}
+	.row span { color:var(--dim); text-align:center }
+	.row.done span { color:var(--mint) }
+	.row:first-child { margin-bottom:4px; font-weight:600 }
+	.row:hover,.choice:hover { background-color:#1c415d }
+	.row[aria-pressed=true] { color:var(--gold); border-color:#957b4d; background:linear-gradient(90deg,#4e4534,#1c3546) }
+	.row[aria-pressed=true] span { color:inherit }
+	.details {
+		display:flex; flex-direction:column; padding:clamp(16px,3vw,32px); gap:14px;
+		background:radial-gradient(ellipse at 90% 10%,#17405f66,transparent 72%);
+	}
+	.details h2 { margin-top:8px }
+	#progress { font-size:14px; color:var(--dim); margin-bottom:8px }
+	#track { display:flex; gap:5px; max-width:290px }
+	#track i { height:5px; flex:1; background:#304d67; border-radius:2px }
+	#track i.filled { background:var(--mint) }
+	.callout { border-left:2px solid #d8ad60; padding:4px 12px; background:linear-gradient(90deg,#163b53,transparent) }
+	.callout b { display:block; font-weight:600; color:var(--paper); margin-top:2px }
+	.scope { margin-top:auto; border-top:1px solid var(--line); padding-top:16px }
+	.scope p { margin:0 0 13px; font-size:14px }
+	.browse-heading { padding:16px 24px; background:linear-gradient(100deg,#071f36,#19415c); border-bottom:1px solid var(--line) }
+	.browse-heading p { margin-top:4px }
+	.breadcrumbs { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:8px; color:var(--gold); font-size:14px }
+	.breadcrumbs button { color:var(--pale); padding:3px 6px; border:1px solid var(--line) }
+	.breadcrumbs button:hover { color:var(--paper); background:#1c415d }
+	#loreRows { max-height:270px; overflow:auto; padding:2px 4px 2px 2px }
+	#loreEmpty { padding:6px }
+	.credit { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+	.credit > div { background:#04192eb3; border:1px solid var(--line); border-radius:4px; padding:9px 12px }
+	.credit .label { display:block; color:var(--dim); margin-bottom:3px }
+	.welcome, .result { padding:24px 28px; text-align:center }
+	.welcome > p { margin:6px 0 20px }
+	.choices { display:grid; grid-template-columns:1fr 1fr; gap:18px }
+	.choice {
+		position:relative; display:flex; flex-direction:column; text-align:left;
+		border:1px solid #54758f; background:#081f35; overflow:hidden;
+	}
+	.choice[aria-pressed=true] { background:#143958; border-color:var(--gold); box-shadow:0 0 0 2px #b3925255 }
+	.choice .landscape {
+		width:100%; height:auto; aspect-ratio:128 / 39; border-bottom:1px solid #ccb37888;
+	}
+	.choice::after {
+		content:""; position:absolute; top:12px; right:12px; border-radius:50%; border:1px solid #e0eefa;
+		width:25px; height:25px; text-align:center; font-size:18px; font-weight:bold; background:#04192ea1;
+	}
+	.choice[aria-pressed=true]::after { content:"\2713"; background:var(--gold); border-color:#fff3cc; color:#14293b }
+	.choice .title { padding:16px 18px 6px; font-size:23px; color:var(--paper) }
+	.choice .description { color:var(--pale); padding:0 18px 14px; font-size:15px }
+	.choice .requirement { color:var(--dim); padding:0 18px 14px; font-size:13px }
+	.upcoming { margin:16px 0; text-align:left }
+	.upcoming .pager { display:flex; align-items:center; gap:8px; margin-bottom:8px; color:var(--dim) }
+	.upcoming .label { margin-right:auto; color:var(--pale) }
+	.upcoming button { background:#143958; border:1px solid var(--line); width:30px; font-size:18px }
+	.upcoming button:disabled { opacity:.4; cursor:default }
+	.upcoming article { background:#081f35; border:1px solid var(--line) }
+	.upcoming svg { width:100%; display:block }
+	.upcoming h3 { padding:8px 14px 4px; font-size:18px }
+	.upcoming p { padding:0 14px 12px; font-size:14px }
+	.actions { padding-top:16px; border-top:1px solid var(--line) }
+	.result { padding:46px 24px; min-height:335px; display:grid; justify-items:center; align-content:center; gap:15px }
+	.result p { max-width:470px }
+	.result div { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; margin-top:8px }
+	footer { text-align:center; margin:21px auto 0; color:var(--dim); font-size:13px }
+	@media (max-width:760px) {
+		body { padding:12px }
+		header { padding:6px 12px; font-size:13px }
+		.brand { font-size:18px }
+		.brand svg { width:31px; height:31px }
+		.columns { grid-template-columns:42% 1fr; min-height:0 }
+		aside { padding:12px 8px }
+		.row { font-size:13px; line-height:1.25; padding:5px 3px; gap:4px }
+		.zone-heading { flex-wrap:wrap; gap:2px 10px; padding-bottom:8px }
+		.label { font-size:10px; letter-spacing:.09em }
+		.saved { padding:14px }
+		.saved::after { background:linear-gradient(90deg,#04192e,#04192eeb 38%,#04192e66) }
+		.saved p { font-size:13px }
+		.details { gap:12px; padding:16px }
+		.action { padding:9px 12px; font-size:14px }
+		.welcome { padding:16px 13px }
+		h1 { font-size:24px }
+		h2 { font-size:22px }
+		.choices { gap:10px }
+		.choice .title { font-size:20px; padding:10px 12px 5px }
+		.choice .description { padding:0 12px 12px; font-size:14px }
+	}
+	@media (max-width:519px) {
+		.columns { grid-template-columns:1fr }
+		aside { border:0; border-bottom:1px solid var(--line) }
+		#rows,#loreRows { max-height:145px; overflow:auto; padding:4px }
+		.saved { flex-wrap:wrap }
+		.choices { grid-template-columns:1fr }
+		nav,header,.actions { flex-wrap:wrap; justify-content:center }
+		nav a { padding:6px 9px }
+		header { gap:4px; padding:10px }
+	}
+</style>
+
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+	<defs>
+		<linearGradient id="dawn" x2="0" y2="1">
+			<stop stop-color="#175576"/><stop offset=".45" stop-color="#76bdba"/>
+			<stop offset=".74" stop-color="#ffdda0"/><stop offset="1" stop-color="#4a9b9b"/>
+		</linearGradient>
+		<linearGradient id="ember" x2="0" y2="1">
+			<stop stop-color="#522f53"/><stop offset=".45" stop-color="#e3643b"/>
+			<stop offset=".76" stop-color="#ffc05e"/><stop offset="1" stop-color="#943840"/>
+		</linearGradient>
+		<radialGradient id="halo">
+			<stop stop-color="#fff8bd"/><stop offset="1" stop-color="#fff0a1" stop-opacity="0"/>
+		</radialGradient>
+		<path id="pine" d="M0 0l-8 17 4-2-9 16 7-3-12 20 13-4v7h10v-7l13 4-12-20 7 3-9-16 4 2Z"/>
+		<symbol id="forest" viewBox="0 0 500 170" preserveAspectRatio="xMidYMid slice">
+			<path fill="url(#dawn)" d="M0 0h500v170H0z"/>
+			<circle cx="295" cy="67" r="92" fill="url(#halo)"/>
+			<circle cx="295" cy="67" r="29" fill="#fffad1"/>
+			<path fill="#d8f4dd" opacity=".55" d="M105 49h161l-64-5-20-6-13 5-24-1zm211 12h167l-54-6-27-7-14 6z"/>
+			<path fill="#48869a" d="M0 36l80 25 45-19 64 47 75-24 30 26 59-56 27 23 32-12 88 43v60H0Z"/>
+			<path fill="#c3dfcf" d="M89 58l36-16 38 28-31-13-4 7-9-11-17 11zm223 16 41-39 27 23-21-7 6 17-18-18-4 12-4-4z"/>
+			<path fill="#296071" d="M0 42l65 25 24-6 74 33 30-13 84 28 48-22 28 4 87-54 60 34v99H0z"/>
+			<path fill="#70aeab" d="M87 111h329l-120 59H114Z"/>
+			<path fill="#ffeba8" d="M238 114h69l-26 2 19 2-41 2 14 2-41 2 23-4-11-2 30-2z"/>
+			<g fill="#154651">
+				<path d="M0 78l98 10 88 16 54 20-137-3 45 49H0zm500-12-112 25-102 34 78 3-9 42h145z"/>
+				<use href="#pine" x="103" y="56"/><use href="#pine" x="91" y="63"/><use href="#pine" x="136" y="62"/>
+				<use href="#pine" x="378" y="59"/><use href="#pine" x="413" y="44"/><use href="#pine" x="395" y="53"/>
+				<path d="M169 106l3-29-5 1 11-14 2-16 2 16 11 14-5-1 3 32zM179 48v-9l16 4-14 3z"/>
+			</g>
+			<path fill="#ffde89" d="M177 79h3v7h-3zm6 0h2v7h-2z"/>
+			<g fill="#092c39">
+				<path d="M0 98l135 26 91 18-70 11 50 17H0zm500 6-146 20-90 22 62 2-31 22h205z"/>
+				<use href="#pine" transform="translate(35 -15) scale(3.2)"/><use href="#pine" transform="translate(70 27) scale(2.2)"/>
+				<use href="#pine" transform="translate(120 72) scale(1.3)"/><use href="#pine" transform="translate(465 -9) scale(3)"/>
+				<use href="#pine" transform="translate(430 32) scale(2.2)"/><use href="#pine" transform="translate(381 71) scale(1.3)"/>
+			</g>
+			<path fill="none" stroke="#164452" stroke-width="2" d="M223 31q8-1 11 5 2-6 10-7m-34 15q5 0 7 4 2-4 6-5m26-24q5 0 6 3 1-4 6-5"/>
+		</symbol>
+		<symbol id="volcano" viewBox="0 0 500 170" preserveAspectRatio="xMidYMid slice">
+			<path fill="url(#ember)" d="M0 0h500v170H0z"/>
+			<circle fill="url(#halo)" cx="246" cy="69" r="103"/>
+			<path fill="#5d344a" d="M0 83l42-22 27 21 21-37 42 48 45-23 62 45 94-36 29-29 17 32 50-46 71 52v82H0Z"/>
+			<path fill="#3b253e" d="M77 136l88-38 29-25 17-4 10-22 30 6 14-6 28 35 35 7 49 40 123-18v59H0Z"/>
+			<path fill="#742f36" d="M144 134l74-65 3-22 44 0 18 45 42 32-68-32z"/>
+			<path fill="#fa6731" d="M98 151l96-57 30-42-9 33-16 12 15-1-34 14zm117 19 3-42 32-21-16-24 9-30 2 23 30 34-30 23 62 37zM265 51l38 44 24-1 65 45-68-31-22-5z"/>
+			<path fill="#ffdf71" d="M235 56l8 25 20 28-37 19 31 42h-23l-16-42 36-21-17-24zm-17-6 3-6 43 2 6 6-18 3z"/>
+			<path fill="#4b2b42" opacity=".85" d="M242 44C190 30 258 27 194 18Q165 24 132 0h221q-8 18-55 17-30 1-31 11-21 1-25 16Z"/>
+			<path fill="#ffbd5b" d="M238 49l-17-25 12 10 6-8 8 18 20-13-11 19zM200 16l5 3-4 6zm76 12 9-9 1 5zm4 27 5 1 6 11zM212 50l-24 10 12-10z"/>
+			<path fill="#211e33" d="M0 21l39 15 4 31 33-9 14 34 24-9 11 23 56 27 35 37H0zm500-9-37 22-18 34-30-10-15 49-46 7-35 30-42 26h223z"/>
+			<path fill="#100f20" d="M0 67l60 25 16 30 20-5 55 34 71 19H0zm500 26-63 7-16 23-24-5-15 24-33 15-67 13h218z"/>
+			<path stroke="#f58239" stroke-width="2" fill="none" d="M60 80l18 33 16-3 32 28m312-47-8 23-31-2-33 30"/>
+		</symbol>
+		<linearGradient id="riftSky" x2="0" y2="1">
+			<stop stop-color="#251347"/><stop offset=".5" stop-color="#b04d76"/><stop offset=".8" stop-color="#ffad60"/>
+		</linearGradient>
+		<radialGradient id="riftLight">
+			<stop stop-color="#fffbd6"/><stop offset=".48" stop-color="#dbff61"/><stop offset="1" stop-color="#58b837"/>
+		</radialGradient>
+		<symbol id="burning-crusade" data-preview="true" viewBox="0 0 500 170">
+			<title>The Burning Crusade</title>
+			<desc>Cross the Dark Portal and battle the Burning Legion across Outland.</desc>
+			<path fill="url(#riftSky)" d="M0 0h500v170H0z"/>
+			<circle fill="#ffce91" cx="126" cy="66" r="23"/>
+			<path fill="#893b69" d="M0 70l124 5 48-5 38 9-124 5zm305 7 80-18 47 7 68-20v25z"/>
+			<path fill="#45254d" d="M0 62l27-17 49 22 10 26 64 10 19-13 48 22h76l42-23 49 4 52-29 64-6v112H0Z"/>
+			<path fill="#331d40" d="M325 53l21-11 41 5-11 16-20 7-9 14-6-18zm-22 20 13-4 3 6-8 11zM82 42l14 3-5 17z"/>
+			<path fill="#ef806e" d="M325 53l21-11 41 5-25 5-15-3zM83 42l13 3-4 4z"/>
+			<path fill="#22162c" d="M176 119l20-18 8-52-9-9 29 9h52l29-9-9 9 8 52 20 18z"/>
+			<path fill="#726045" d="M211 64h78l-10 5h-58zm-4-11 18 1 5 6h-24zm62 7 6-6 18-1 1 7z"/>
+			<path fill="url(#riftLight)" d="M221 112V69h58v43z"/>
+			<path stroke="#efff9c" stroke-width="2" fill="none" d="M227 100q-3-31 33-26l13 14-16 13-9-7m-39-21-4 19m86-19 4 19"/>
+			<path fill="#1b1529" d="M0 65l40 15 37 35 69-6 34 9 35-9h69l43 10 51-15 40-1 44-18 38-33v118H0z"/>
+			<path fill="#a46751" d="M218 111h64l7 4h-78zm-12 7h88l10 5H196zm-18 9h124l20 8H168z"/>
+			<path fill="#a0e846" d="M49 108l-7-32 16 24 7-7-6 19zm374-1 20-35-5 26 16-3-25 18z"/>
+		</symbol>
+		<linearGradient id="frostSky" x2="0" y2="1">
+			<stop stop-color="#192351"/><stop offset=".47" stop-color="#4388b7"/><stop offset=".75" stop-color="#a4eeff"/>
+		</linearGradient>
+		<symbol id="wrath-of-the-lich-king" data-preview="true" viewBox="0 0 500 170">
+			<title>Wrath of the Lich King</title>
+			<desc>Land on the shores of Northrend and push through the Scourge toward Icecrown.</desc>
+			<path fill="url(#frostSky)" d="M0 0h500v170H0z"/>
+			<path fill="#56e8de" opacity=".48" d="M0 82Q66 10 151 28T342 6L186 54Q87 23 0 99zm96 4q69-44 114-30t174-43q-92 72-173 52z"/>
+			<circle fill="#defbff" cx="343" cy="64" r="20"/>
+			<path fill="#66a8cb" d="M0 99l70-16 54-31 47 42 36-18 69 33 60-19 48-33 50 28 66-27v112H0z"/>
+			<path fill="#dafbff" d="M70 83l54-31 47 42-45-25 4 14-15-11-19 9 9-12zm276 0 38-26 50 28-42-14 5 8-17-10z"/>
+			<path fill="#224069" d="M0 35l59 40 73 32 38-7 37 11 65-23 40 19 42-10 52 10 94-65v128H0z"/>
+			<path fill="#14244b" d="M175 112l21-25 4-25 10 21 5-32 5 21 12 6 8-38 10 39 9-8 4-19 6 33 10-18 5 26 24 21z"/>
+			<path fill="#71dbff" d="M240 53l5 31-5 12-4-13zm-24 16 4 22-3 7-3-14zm48 3 3 20-4 6-2-11zm-36 19 3 16-5-7zm25 0 1 9-5 7z"/>
+			<path fill="#bdefff" d="M76 112h366l-73 58H139z"/>
+			<path fill="#529dcb" d="M249 113l-27 6 78 2-50 5 20 5-104 6 64-12-36-5z"/>
+			<path fill="#10223f" d="M0 65l38 23 25-9 24 28 130 28-78 35H0zm500-12-64 41-18-12-44 29-94 31 56 28h164z"/>
+			<path fill="#67b8ed" d="M32 66l32 18 10 23-26-8zm60 16 18 27-15-4zm306 22 22-56 6 41-14 17zm43-17 19-26-7 26z"/>
+			<path fill="#e4fbff" d="M32 66l17 33 12 4zm366 38 22-56-9 42z"/>
+		</symbol>
+		<linearGradient id="jadeSky" x2="0" y2="1">
+			<stop stop-color="#69b2a1"/><stop offset=".48" stop-color="#ffebad"/><stop offset="1" stop-color="#76bfb2"/>
+		</linearGradient>
+		<g id="eaves">
+			<path fill="#a83d31" d="M-16 0h32v16h-32z"/>
+			<path fill="#ffdc7e" d="M-11 2h4v9h-4zm9 0h4v9h-4zm9 0h4v9H7z"/>
+			<path fill="#133e43" d="M-32-4Q-15 0 0-14 15 0 32-4L23 2h-46z"/>
+		</g>
+		<symbol id="mists-of-pandaria" data-preview="true" viewBox="0 0 500 170">
+			<title>Mists of Pandaria</title>
+			<desc>Enter the Jade Forest and uncover the ancient fears stirred by war.</desc>
+			<path fill="url(#jadeSky)" d="M0 0h500v170H0z"/>
+			<circle cx="306" cy="73" r="29" fill="#fffdd1"/>
+			<path fill="#79b4a2" d="M0 63q40-7 58 39 40-129 68-31 15-26 39 29 26-46 48-27 28 22 53 32 45-46 61-22 38-100 64-21 52-44 109 0v108H0z"/>
+			<path fill="#ffeece" opacity=".65" d="M0 85q85-22 180 1l-110 6 201 18-139 14zm305 2q106-16 195 5l-154 12z"/>
+			<path fill="#328879" d="M0 64q75-53 118 54 36-102 74 4l69 6q91-18 120-53 36-57 119-42v137H0z"/>
+			<path fill="#214f50" d="M0 101l85-8 62 20 46-11 45 2 18 18 78-5 52-17 56 5 58-37v102H0z"/>
+			<use href="#eaves" transform="translate(214 64) scale(.61)"/>
+			<use href="#eaves" transform="translate(214 77) scale(.8)"/>
+			<use href="#eaves" x="214" y="92"/>
+			<path fill="#233d3f" d="M213 56l1-16 2 16z"/>
+			<path fill="#7cbb9f" d="M135 119h291l-27 51H125z"/>
+			<path fill="#f5d280" d="M268 121h62l-41 4 22 4-59 2 28-5z"/>
+			<path stroke="#ba4639" stroke-width="6" fill="none" d="M247 119q42-37 84 0"/>
+			<path stroke="#ba4639" stroke-width="2" fill="none" d="M247 110q42-37 84 0m-67-12v11m25-20v13m25-6v13"/>
+			<path fill="#0d393d" d="M0 37l29 14 27 48-13-87 9 8 12 66 33-67 5-1-29 85 99 32-40 35H0zm500-17-20 45-19-61-9-1 14 81-70 40-84 14 16 32h172z"/>
+			<path fill="#165348" d="M59 70q43-31 80-25l-38 16 19 4zm27-10q44 4 60 24l-44-11 6 18zm372 3-78-21 42-2-15-14zm-5 3-65 26q24-26 65-26z"/>
+		</symbol>
+		<linearGradient id="ironSky" x2="0" y2="1">
+			<stop stop-color="#6d2d3d"/><stop offset=".47" stop-color="#f08847"/><stop offset=".75" stop-color="#ffdc83"/>
+		</linearGradient>
+		<g id="ironStack">
+			<path fill="#422434" d="M-9 0l5-40-3-7H7l-3 7L9 0z"/>
+			<path fill="#ffc65a" d="M-6-48H6l-2 4h-8z"/>
+		</g>
+		<symbol id="warlords-of-draenor" data-preview="true" viewBox="0 0 500 170">
+			<title>Warlords of Draenor</title>
+			<desc>Build a foothold on Draenor and rally its clans against the Iron Horde.</desc>
+			<path fill="url(#ironSky)" d="M0 0h500v170H0z"/>
+			<circle fill="#ffe48e" cx="180" cy="79" r="34"/>
+			<path fill="#ac4c3c" d="M0 53l98 30 12-17 26 4 8 26 69 12 89-19 36-19 42-6 10 23 110-32v115H0z"/>
+			<path fill="#72313a" d="M0 46l73 11 30 41 70 8 32 18 35-26 117-11 68 17 32-49 43-14v129H0z"/>
+			<path fill="#633039" opacity=".8" d="M250 63q-51-37-84-25Q107 31 96 0h124q-20 28 30 40zm39-20Q235 29 246 0h93q-32 13-18 22t-32 21z"/>
+			<use href="#ironStack" x="247" y="103"/><use href="#ironStack" transform="translate(290 100) scale(1.28)"/><use href="#ironStack" transform="translate(329 104) scale(.8)"/>
+			<path fill="#351f2c" d="M178 128l32-35-6-24 17 15 17-8 16 12 24-16 35 16 20-12 10 11 20-17-8 31 26 28z"/>
+			<path fill="#ff732e" d="M261 115V96l17-13 17 13v19zm-31-23 6 1v10h-6zm85 1 6-3v13h-6z"/>
+			<path fill="#ffe477" d="M270 115V99l8-8 8 8v16z"/>
+			<path fill="#a84932" d="M117 118l158-6 96 7-132 32z"/>
+			<path fill="#241b2a" d="M0 83l38-16 11 26 93 14 74 26 72 37H0zm500-8-30-32-51 61-96 24-56 42h233z"/>
+			<path fill="#2e1b29" d="M86 114l4-85 4 85zm297 7 4-61 4 61z"/>
+			<path fill="#b32c22" d="M93 43l32 9 24 23-21-6 6 8-41-11zm297 25 21 6 18 18-39-9z"/>
+			<path fill="#ffac47" d="M100 53l14 7-8 5zm295 22 9 5-5 2zM235 121l29-6h32l-30 4 9 5-44 5z"/>
+		</symbol>
+		<linearGradient id="felSky" x2="0" y2="1">
+			<stop stop-color="#121d35"/><stop offset=".42" stop-color="#43784e"/><stop offset=".72" stop-color="#d6ef55"/>
+		</linearGradient>
+		<symbol id="legion" data-preview="true" viewBox="0 0 500 170">
+			<title>Legion</title>
+			<desc>Rally your class order and fight the Legion across the Broken Isles.</desc>
+			<path fill="url(#felSky)" d="M0 0h500v170H0z"/>
+			<path fill="#a5fa51" opacity=".55" d="M0 39l140 6 73 29-164-17zm307 18 88-32 105 6-115 14z"/>
+			<path fill="#c5ff58" d="M195 90L19 8l165 85-5-9zm148-10 11-10L476 9 356 77l8-1zM223 58L136 4l71 54z"/>
+			<circle fill="#f4ffad" cx="183" cy="90" r="5"/><circle fill="#f4ffad" cx="354" cy="75" r="5"/>
+			<path fill="#376353" d="M0 58l65 36 49-24 57 42 80 4 57-25 41 19 63-44 32 24 56-36v116H0z"/>
+			<path fill="#192e36" d="M102 123l98-25-4-32 28 23 6-40 10 30 17-20 10 18 12-37 14 45 29-28-10 42 78 22v49H102z"/>
+			<path fill="#0c1e2b" d="M208 128l13-34 29-15 12-33 10 33 20 22 9 28z"/>
+			<path fill="#bcff39" d="M258 118l3-50 5 24 2 26zm-25-9 5-22 6 16-2 6zm49 2 2-14 4 14zm-76-24 11 10-7 1zM279 49l3 15-5-5z"/>
+			<path fill="#93b446" d="M54 119h373l-94 51H123z"/>
+			<path fill="#e4ff74" d="M216 122h113l-64 5 17 4-85 3 41-7z"/>
+			<path fill="#0d1a2a" d="M0 36l64 20 23 44 25-2 116 41-64 31H0zm500 1-37 28-52 6-23 40-98 40 50 19h160z"/>
+			<g fill="#162e34"><use href="#pine" transform="translate(65 43) scale(1.5)"/><use href="#pine" x="114" y="60"/><use href="#pine" x="379" y="69"/><use href="#pine" transform="translate(438 14) scale(2)"/></g>
+		</symbol>
+		<linearGradient id="tideSky" x2="0" y2="1">
+			<stop stop-color="#3678af"/><stop offset=".55" stop-color="#ffe0a1"/><stop offset="1" stop-color="#fe8756"/>
+		</linearGradient>
+		<g id="sloop">
+			<path fill="#182f42" d="M-42-8l76 1 14-7L32 3h-61zm38-55h3v58h-3zm22 13h2v45h-2z"/>
+			<path fill="#fff2c8" d="M-7-55q-7 24-33 39l33 3zm24 12Q10-25 1-15l16 3zm5 6 16 23-16 1z"/>
+			<path fill="#b3372c" d="M-2-63l22 5-22 4z"/>
+		</g>
+		<symbol id="battle-for-azeroth" data-preview="true" viewBox="0 0 500 170">
+			<title>Battle for Azeroth</title>
+			<desc>Seek naval allies in Kul Tiras and Zandalar as war returns to Azeroth.</desc>
+			<path fill="url(#tideSky)" d="M0 0h500v170H0z"/>
+			<circle fill="#fff3c7" cx="321" cy="80" r="26"/>
+			<path fill="#ffeabb" d="M35 62l86-5 16-9 33 9 48 4zm260-6 105-4 34-14 66 14v4z"/>
+			<path fill="#497586" d="M0 55l65 29 61-10 52 27 138 4 100-44 84-7v116H0z"/>
+			<path fill="#19475c" d="M0 45l30 26 61-7 10 25 62 19 12 19H0zm500-2-31 22-54 5-40 37-42 10 167 18z"/>
+			<path fill="#229295" d="M0 106h500v64H0z"/>
+			<path fill="#ffdc87" d="M265 108h113l-48 5 21 4-43 2 17 4-71 4 36-6-9-6z"/>
+			<use href="#sloop" transform="translate(212 111) scale(1.1)"/><use href="#sloop" transform="translate(345 111) scale(-.53 .53)"/>
+			<path fill="#12486a" d="M0 108l161 12 50-5 51 9 170-10 68-13v69H0z"/>
+			<path fill="#83ead2" d="M70 115l99 3 37-4 53 7-52-3-27 5zm169 14 32-5 117-4-73 7 28 4z"/>
+			<path fill="#112c40" d="M0 65l45 41 45 6 49 24 45 34H0zm500-4-35 27-11 28-106 24-9 30h161z"/>
+			<path stroke="#203c4e" stroke-width="2.4" fill="none" d="M255 52q9-4 15 3 4-8 15-8m-2 18q5-3 9 1 3-5 9-4"/>
+		</symbol>
+		<linearGradient id="veilSky" x2="0" y2="1">
+			<stop stop-color="#392562"/><stop offset=".43" stop-color="#9773cb"/><stop offset=".8" stop-color="#ffc899"/>
+		</linearGradient>
+		<symbol id="shadowlands" data-preview="true" viewBox="0 0 500 170">
+			<title>Shadowlands</title>
+			<desc>Step beyond the veil and discover why souls are being drawn into the Maw.</desc>
+			<path fill="url(#veilSky)" d="M0 0h500v170H0z"/>
+			<path fill="#ffe5cf" opacity=".55" d="M176 0h30l44 105zm81 0h22l-29 110zm20 119L397 0h33z"/>
+			<circle fill="url(#halo)" cx="250" cy="84" r="80"/>
+			<path fill="#6658a6" d="M0 43l93 17 12 37 30-54 18 55 75 21 99-29 28-53 16 40 35-14 18-36 76 5v138H0z"/>
+			<path fill="#dfacd7" d="M0 94l67 5 60-6 98 11-68 6 158 4 79-17 106 11v62H0z"/>
+			<g transform="translate(35 15) scale(.86)">
+			<g fill="none" stroke="#53407e">
+				<circle cx="250" cy="80" r="38" stroke-width="6"/><circle cx="250" cy="80" r="31" stroke-width="2"/>
+				<ellipse cx="250" cy="78" rx="58" ry="13" stroke-width="5" transform="rotate(-19 250 78)"/>
+			</g>
+			<path fill="#493771" d="M250 31l6 38 11 13-17 50-17-50 11-13zm-73 41 6 13-6 22-6-22zm147-16 6 13-6 22-6-22z"/>
+			<path fill="#fff6c2" d="M250 49l3 25 7 7-7 4-3 24-3-24-7-4 7-7zm-46 65 87-2-42 5-32 1z"/>
+			</g>
+			<path fill="#382e63" d="M0 20l45 17 34 63 25-29 19 41 79 12 36 46H0zm500 15-66 20-24 54-20-43-17 51-71 13-35 40h233z"/>
+			<path fill="#1b2048" d="M0 67l65 45 42 4 68 23 23 31H0zm500-3-36 39-47 20-108 19-17 28h208z"/>
+			<path fill="#ffc18a" d="M65 74l7 29-8-7zm32 19 5 15-5 4zm349-16-9 24 9-4zm-40 25-4 14 6-4z"/>
+		</symbol>
+		<linearGradient id="flightSky" x2="0" y2="1">
+			<stop stop-color="#227ca3"/><stop offset=".46" stop-color="#92dcdf"/><stop offset=".75" stop-color="#fff4b7"/>
+		</linearGradient>
+		<symbol id="dragonflight" data-preview="true" viewBox="0 0 500 170">
+			<title>Dragonflight</title>
+			<desc>Soar over the Dragon Isles and help the dragonflights reclaim their home.</desc>
+			<path fill="url(#flightSky)" d="M0 0h500v170H0z"/>
+			<circle fill="#fff8d2" cx="288" cy="77" r="35"/>
+			<path fill="#f3ffff" d="M0 65l89-9 37-17 21 10 67 6-120 11zm316 10 68-9 34-12 42 4 40-8v20z"/>
+			<path fill="#66a5ad" d="M0 81l79-31 51 36 25-5 72 38 54-17 31 4 52-44 53 31 34-60 49 29v108H0z"/>
+			<path fill="#e1faf2" d="M55 60l24-10 51 36-48-22-5 5-9-10zm267 38 42-36 39 23-32-9 9 15-19-13z"/>
+			<path fill="#3d7c88" d="M0 73l68 22 46-16 16-33 15 39 40 25 62 16 68-9 51-23 34 8 100-44v112H0z"/>
+			<path fill="#103e59" d="M146 87q29 16 65-8l17-9-26-28 34 6 25 20 12-7-7-9 17 6 8-1 5 5 10 2-3 6-21-1-23 12 26 18-23-2-7 11-12-15-15 4 5-14-14 5q-46 22-73-1z"/>
+			<path fill="#de7842" d="M211 46l25 6 18 16-24-2zm29 37 33 12-16-3-2 9zm43-22 7 1-2 2z"/>
+			<path fill="#2c6364" d="M0 55l64 23 17 38 110 9 72 45H0zm500-20-60 26-38 51-107 31-30 27h235z"/>
+			<path fill="#db9345" d="M0 83l65 20 16 13 110 9-56 6-66-6zm500-3-48 5-50 27-82 24 95-12z"/>
+			<path fill="#173d50" d="M0 110l72 9 69 19 85 32H0zm500-12-51 12-26 18-117 42h194z"/>
+		</symbol>
+		<linearGradient id="hallowSky" x2="0" y2="1">
+			<stop stop-color="#412c52"/><stop offset=".49" stop-color="#cb7550"/><stop offset=".73" stop-color="#ffdf7c"/>
+		</linearGradient>
+		<symbol id="the-war-within" data-preview="true" viewBox="0 0 500 170">
+			<title>The War Within</title>
+			<desc>Delve beneath Khaz Algar, from Hallowfall's light to the nerubian depths.</desc>
+			<path fill="url(#hallowSky)" d="M0 0h500v170H0z"/>
+			<circle fill="url(#halo)" cx="238" cy="65" r="100"/>
+			<path fill="#a45549" d="M0 51l93 40 66-11 39 19 66 8 36-23 18 9 56-47 126 26v98H0z"/>
+			<path fill="#643745" d="M0 0h500v87l-90-10-3-27-38-17-54-17-13 26-44-13-31 28-49-34-46 20-23 38-14-29-95 8z"/>
+			<path fill="#f78b2e" d="M195 17l61 9 23 27-55 50-23-45z"/>
+			<path fill="#ffda55" d="M206 29l50-3 10 24-42 53-3-40z"/>
+			<path fill="#fffbc2" d="M238 23l18 3-14 41-18 36 7-51z"/>
+			<path fill="#ffce67" d="M184 56l10 4-3 18zm87 20 15-18-3 13zm-55 13 4 12-8-6z"/>
+			<path fill="#68344a" d="M0 54l81 23 38 28 60 6 37 13h67l34-14 5-12 10-2 2-16 4 16 12-7 4-33 8 34 13-5 4-13 4 16 50-5 67-31v118H0z"/>
+			<path fill="#ffb453" d="M331 103h4v6h-4zm11-4h4v6h-4zm13-16h3v10h-3zm15 13h4v5h-4zM185 122h98l-41 6 23 6-59-2 20-5z"/>
+			<path fill="#271c33" fill-rule="evenodd" d="M0 0h500v170H0zM43 118l62-96 27 43 12-32 21-25 171 2 39 38 9-20 58 17 10 56-76 25-93 16-64-6-101-7z"/>
+			<path fill="#171328" d="M0 37l73 21 12 45 63 20 35 47H0zm500-7-41 52-48 35-45 36 134 17z"/>
+		</symbol>
+		<linearGradient id="eclipseSky" x2="0" y2="1">
+			<stop stop-color="#150f45"/><stop offset=".49" stop-color="#7e3aa4"/><stop offset=".78" stop-color="#ff997a"/>
+		</linearGradient>
+		<g id="sunspire">
+			<path fill="#3d2155" d="M-13 0l6-34-8-21 12 11 3-29 4 29 11-11-8 21L13 0z"/>
+			<path fill="#ffb758" d="M0-50l4 14-4 21-4-21zm-10 35 10 7 10-7-10 12z"/>
+		</g>
+		<symbol id="midnight" data-preview="true" viewBox="0 0 500 170">
+			<title>Midnight</title>
+			<desc>Defend the Sunwell as the Void closes in on the spires of Silvermoon.</desc>
+			<path fill="url(#eclipseSky)" d="M0 0h500v170H0z"/>
+			<path fill="#bd6aca" opacity=".6" d="M0 30q145-29 244 51Q114 17 0 73zm297 57Q411 2 500 32v16q-76-31-203 39z"/>
+			<circle fill="url(#halo)" cx="288" cy="73" r="61"/>
+			<circle fill="#ffc978" cx="288" cy="73" r="28"/>
+			<circle fill="#23164b" cx="291" cy="71" r="26"/>
+			<path fill="#e6c9ff" d="M230 45l3 8 8 2-8 2-3 8-2-8-8-2 8-2zm116 17 2 5 5 2-5 1-2 6-2-6-6-1 6-2zM166 39h3v3h-3zm-25 20h3v3h-3zm239-17h3v3h-3z"/>
+			<path fill="#7e355f" d="M0 78l69-8 32 24 72-14 89 33 53-12 72-24 35 13 78-27v107H0z"/>
+			<use href="#sunspire" x="179" y="110"/><use href="#sunspire" transform="translate(212 112) scale(.72)"/>
+			<use href="#sunspire" transform="translate(144 116) scale(.64)"/><use href="#sunspire" transform="translate(367 110) scale(.68)"/>
+			<path fill="#422051" d="M0 95l107-10 35 18 43-5 63 18h94l40-26 118-8v88H0z"/>
+			<path fill="#f29157" d="M119 113l68-9 61 12 106-3-81 9-38 3 45 8-82-8 32-8-43-10z"/>
+			<path fill="#25183f" d="M0 8l42 16 28 79 30-45 10-2-21 50 112 35 35 29H0zm500 8-38 12-28 65-32-52-8-4 26 66-93 24-48 43h221z"/>
+			<path fill="#b94651" d="M0 32l77-12 52 17-16 9 33 14-66 8-23-10-57 9zm500 1-47-6-21 8-62-2-19 11 55 15-7 11 73-13 28 11z"/>
+			<path fill="#f99a52" d="M32 48l59-10 31 4-19 3 21 9-55 2zm365-8 42 4 23-9-19 17-33 4 6-8z"/>
+		</symbol>
+	</defs>
+</svg>
+<main>
+	<nav aria-label="Design examples">
+		<span class="label">Interactive drafts</span>
+		<div><a href="#library">Returning player</a><a href="#loremaster">Browse Loremaster</a><a href="#welcome">First login</a></div>
+	</nav>
+	<div class="window">
+		<header>
+			<div class="brand">
+				<svg viewBox="0 0 48 48" aria-hidden="true">
+					<circle cx="24" cy="24" r="18" fill="#071b30" stroke="currentColor"/>
+					<path fill="#95dfed" d="M10 10l14 9 14-9-9 14 9 14-14-9-14 9 9-14z"/>
+					<path stroke="currentColor" fill="#956534" d="M24 1l5 18 18 5-18 5-5 18-5-18-18-5 18-5z"/>
+					<path fill="currentColor" d="M24 1v23l-5-5zm0 23 5-5 18 5zm0 0 5 5-5 18zm0 0-5 5-18-5z"/>
+					<circle cx="24" cy="24" r="3" fill="#fff4cf"/>
+				</svg>
+				Loremaster Leveling Guides
+			</div>
+			<span id="character"></span>
+		</header>
+		<section id="libraryPanel" aria-label="Guide library">
+			<div class="saved">
+				<svg aria-hidden="true"><use href="#forest"/></svg>
+				<div>
+					<div class="label">Saved journey &nbsp; / &nbsp; Kalimdor and Cataclysm</div>
+					<h1>The Bombing of Astranaar</h1>
+					<p>Then continue to <strong>Weapons of Their Destruction</strong>.</p>
+				</div>
+				<div class="saved-actions">
+					<button id="resume" class="action primary">Resume Journey &nbsp; &rarr;</button>
+					<a class="browse-link" href="#loremaster">Browse Loremaster</a>
+				</div>
+			</div>
+			<div class="columns">
+				<aside>
+					<div class="zone-heading"><h3>Ashenvale</h3><span class="label">Current zone</span></div>
+					<input type="search" id="search" placeholder="Search Ashenvale" aria-label="Search Ashenvale">
+					<div id="rows"></div>
+					<p id="empty" hidden>No matching chapters.</p>
+				</aside>
+				<article class="details" id="chapterDetails" aria-live="polite">
+					<div><span id="kind" class="label"></span><h2 id="chapter"></h2></div>
+					<div><p id="progress"></p><div id="track" aria-hidden="true"></div></div>
+					<div id="next" class="callout"></div>
+					<div id="scope" class="scope"><p id="limit"></p><button id="oneOff" class="action"></button></div>
+				</article>
+			</div>
+		</section>
+		<section id="lorePanel" aria-label="Browse Loremaster" hidden>
+			<div class="browse-heading">
+				<h1>Browse Loremaster</h1>
+				<p>Choose an expansion achievement or quest through a single zone.</p>
+			</div>
+			<div class="columns">
+				<aside>
+					<div class="breadcrumbs" id="loreCrumbs" role="group" aria-label="Browse path"></div>
+					<input type="search" id="loreSearch" placeholder="Find an achievement or zone" aria-label="Find an achievement or zone">
+					<div id="loreRows"></div>
+					<p id="loreEmpty" hidden>No matches.</p>
+				</aside>
+				<article class="details" id="loreDetails" aria-live="polite">
+					<div><span id="loreKind" class="label"></span><h2 id="loreTitle"></h2></div>
+					<div class="credit">
+						<div><span class="label">Warband credit</span><span id="loreCredit"></span></div>
+						<div><span class="label">This character</span><span id="lorePersonal"></span></div>
+					</div>
+					<div class="callout"><span id="loreNextLabel"></span><b id="loreNext"></b></div>
+					<div class="scope">
+						<p id="loreLimit"></p>
+						<button id="loreStart" class="action primary"></button>
+						<button id="loreChapters" class="action" hidden>Browse Chapters</button>
+					</div>
+				</article>
+			</div>
+		</section>
+		<section class="welcome" id="welcomePanel" aria-label="First login" hidden>
+			<h1>Choose a leveling guide</h1>
+			<p>Continue in Exile's Reach, then follow the leveling story you choose.</p>
+			<div class="choices">
+				<button class="choice" id="old" aria-pressed="false">
+					<svg class="landscape" viewBox="0 8.828125 500 152.34375" aria-hidden="true"><use href="#forest" width="500" height="170"/></svg>
+					<span class="title">Cataclysm: Old World Stories</span>
+					<span class="description">Quest across Kalimdor, following each zone's story from its opening quests to its final chapter.</span>
+				</button>
+				<button class="choice" id="five" aria-pressed="true">
+					<svg class="landscape" viewBox="0 8.828125 500 152.34375" aria-hidden="true"><use href="#volcano" width="500" height="170"/></svg>
+					<span class="title">Cataclysm: The Five Zones</span>
+					<span class="description">Follow Azeroth after the Shattering, from Mount Hyjal to the Twilight Highlands.</span>
+					<span class="requirement">Below level 30, begin in the Old World. Start Mount Hyjal at level 30 or higher once its introduction is available.</span>
+				</button>
+			</div>
+			<section class="upcoming" aria-label="More expansions">
+				<div class="pager">
+					<span class="label">More expansions &nbsp;|&nbsp; Guides not yet available</span>
+					<button id="prevExpansion" aria-label="Previous expansions">&lsaquo;</button>
+					<span id="expansionPage"></span>
+					<button id="nextExpansion" aria-label="Next expansions">&rsaquo;</button>
+				</div>
+				<div id="expansionCards" class="choices" aria-live="polite"></div>
+			</section>
+			<div class="actions">
+				<button class="action" id="later">Decide Later</button>
+				<button class="action primary" id="start">Start Leveling Guide &nbsp; &rarr;</button>
+			</div>
+		</section>
+		<section class="result" id="result" aria-live="polite" hidden>
+			<span id="resultKind" class="label"></span>
+			<h1 id="outcome" tabindex="-1"></h1>
+			<p id="explain"></p>
+			<div>
+				<button class="action" id="back">Back to selection</button>
+				<button class="action primary" id="follow">Resume Journey &nbsp; &rarr;</button>
+			</div>
+		</section>
+	</div>
+	<footer>Sample characters and guides &middot; Preview only &middot; No changes to your game or saved progress</footer>
+</main>
+<script>
+	const byId = id => document.getElementById(id);
+	const previews = [...document.querySelectorAll('symbol[data-preview]')];
+	let previewPage = 0;
+	function showExpansions(page) {
+		previewPage = page;
+		byId('prevExpansion').disabled = page === 0;
+		byId('nextExpansion').disabled = (page + 1) * 2 >= previews.length;
+		byId('expansionPage').textContent = `${page + 1} / ${Math.ceil(previews.length / 2)}`;
+		byId('expansionCards').innerHTML = previews.slice(page * 2, page * 2 + 2).map(scene => `
+			<article>
+				<svg viewBox="0 34 500 102" aria-hidden="true"><use href="#${scene.id}" width="500" height="170"/></svg>
+				<h3>${scene.querySelector('title').textContent}</h3>
+				<p>${scene.querySelector('desc').textContent}</p>
+			</article>`).join('');
+	}
+	byId('prevExpansion').onclick = () => showExpansions(previewPage - 1);
+	byId('nextExpansion').onclick = () => showExpansions(previewPage + 1);
+	showExpansions(0);
+	const chapters = [
+		"All of Ashenvale", "The Corrupted Heart of the Forest", "The Diplomat from Silvermoon",
+		"Splintertree's Demonic Defense", "Zoram'gar Outpost", "The Bombing of Astranaar",
+		"Weapons of Their Destruction", "Bringing Harmony to the Elements",
+	];
+	const rows = chapters.map((title, i) => {
+		const row = document.createElement('button');
+		const done = i > 0 && i < 5;
+		row.className = done ? 'row done' : 'row';
+		const mark = document.createElement('span');
+		mark.textContent = done ? '\u2713' : i || '\u25c7';
+		mark.setAttribute('aria-hidden', 'true');
+		row.append(mark, title);
+		row.setAttribute('aria-label', title + (done ? ', completed' : ''));
+		row.onclick = () => selectChapter(i);
+		byId('rows').append(row);
+		return row;
+	});
+
+	function selectChapter(i) {
+		rows.forEach((row, n) => row.setAttribute('aria-pressed', n === i));
+		byId('kind').textContent = i ? `Ashenvale  /  Chapter ${i} of 7` : 'Zone story';
+		byId('chapter').textContent = chapters[i];
+		const complete = i > 0 && i < 5;
+		byId('progress').textContent = !i ? '4 of 7 chapters complete' : complete ? 'Complete on this character'
+			: i === 5 ? '4 of 5 quests complete' : 'Not started on this character';
+		byId('track').replaceChildren();
+		if (!i || i === 5) {
+			for (let n = 0; n < (i ? 5 : 7); n++) {
+				const segment = document.createElement('i');
+				if (n < 4) segment.className = 'filled';
+				byId('track').append(segment);
+			}
+		}
+		const next = byId('next');
+		next.textContent = !i ? 'Resume this zone at' : complete ? 'Chapter complete' :
+			i === 5 ? 'Ready to turn in' : i === 6 ? 'First, finish the previous chapter' : 'First quest in this chapter';
+		const detail = document.createElement('b');
+		detail.textContent = !i ? chapters[5] : complete ? 'No quests left in this chapter.' :
+			i === 5 ? 'Blastranaar!' : i === 6 ? 'Turn in Blastranaar!' : 'Thunder Peak';
+		next.append(detail);
+		byId('scope').hidden = complete || i === 6;
+		byId('limit').textContent = !i ? 'Stop at the end of Ashenvale. Your journey stays saved.' :
+			i === 5 ? 'Stop after Blastranaar! Your journey stays saved.' : 'Stop at the end of this chapter. Your journey stays saved.';
+		byId('oneOff').textContent = i ? 'Play Chapter Only' : 'Play Zone Only';
+		byId('oneOff').onclick = () => {
+			if (i === 5) {
+				showResult('After Blastranaar!  /  Chapter only', 'Chapter complete',
+					'Your saved journey can now continue with Weapons of Their Destruction.', true);
+			} else {
+				showResult(i ? 'Chapter only' : 'Zone only', chapters[i], byId('limit').textContent);
+			}
+		};
+	}
+
+	byId('search').oninput = () => {
+		const query = byId('search').value.trim().toLowerCase();
+		rows.forEach((row, i) => row.hidden = !chapters[i].toLowerCase().includes(query));
+		const first = rows.findIndex(row => !row.hidden);
+		byId('empty').hidden = first !== -1;
+		byId('chapterDetails').hidden = first === -1;
+		if (first !== -1) selectChapter(query ? first : 5);
+	};
+
+	const loreCatalog = {
+		cataclysm: {
+			label: 'Cataclysm', title: 'Loremaster of Cataclysm', scope: 'Expansion achievement', zones: [
+				{ title: 'Mount Hyjal' },
+				{ title: "Vashj'ir", earned: true },
+				{ title: 'Deepholm', earned: true, complete: true },
+				{ title: 'Uldum', progress: '3 of 7 chapters complete', chapters: [
+					'Rescued by Outsiders', "The High Council's Decision", 'The Dark Pharaoh',
+				] },
+				{ title: 'Twilight Highlands' },
+			],
+		},
+		kalimdor: {
+			label: 'Kalimdor', title: 'Loremaster of Kalimdor', scope: 'Continent achievement', zones: [
+				{ title: 'Northern Barrens', earned: true, complete: true },
+				{ title: 'Azshara', earned: true, complete: true },
+				{ title: 'Ashenvale', progress: '4 of 7 chapters complete' },
+				...['Stonetalon Mountains', 'Desolace', 'Feralas', 'Southern Barrens', 'Dustwallow Marsh',
+					'Thousand Needles', 'Tanaris', "Un'Goro Crater", 'Silithus', 'Felwood', 'Winterspring'].map(title => ({ title })),
+			],
+		},
+	};
+	let loreRegion = loreCatalog.cataclysm;
+	let loreZone;
+	const loreSelections = new Map();
+
+	function browse(region, zone) {
+		loreRegion = region;
+		loreZone = zone;
+		byId('loreSearch').value = '';
+		showLoremasterRows();
+	}
+
+	function selectLoremaster(region, zone, row) {
+		const target = zone || region;
+		const first = zone || region.zones.find(item => !item.earned);
+		const done = zone ? zone.earned && zone.complete : !first;
+		for (const option of byId('loreRows').children) option.setAttribute('aria-pressed', option === row);
+		byId('loreKind').textContent = zone ? 'Zone achievement' : region.scope;
+		byId('loreTitle').textContent = target.title;
+		byId('loreCredit').textContent = zone ? (zone.earned ? 'Earned' : 'Not earned')
+			: `${region.zones.filter(item => item.earned).length} of ${region.zones.length} zones credited`;
+		byId('lorePersonal').textContent = zone ? (zone.complete ? 'Story complete' : zone.progress || 'Not started')
+			: `${region.zones.filter(item => item.complete).length} of ${region.zones.length} zone stories complete`;
+		byId('loreNextLabel').textContent = done ? 'Complete' : zone?.progress ? 'Pick up where you left off' : 'Start in';
+		byId('loreNext').textContent = done ? 'Achievement earned' : first.title;
+		byId('loreLimit').textContent = done ? 'No guide needed for this achievement.'
+			: zone?.earned ? 'Your Warband already earned credit. You can still play the zone story.'
+			: zone ? `Quest in ${zone.title} and stop at the zone's achievement.`
+			: 'Follow the missing zone requirements until Blizzard confirms the achievement.';
+		byId('loreStart').hidden = done;
+		byId('loreStart').textContent = !zone ? 'Start Loremaster' :
+			zone.earned ? 'Play Zone Story' : zone.progress ? 'Continue Zone Guide' : 'Start Zone Guide';
+		byId('loreStart').onclick = done ? null : () => showResult(zone?.earned ? 'Zone story' : 'Loremaster guide', target.title,
+			zone?.progress ? `Resume the first unfinished chapter in ${zone.title}.`
+				: zone ? `Start the zone story in ${zone.title}.`
+				: `Start with ${first.title}, then follow the remaining requirements for ${region.title}.`);
+		byId('loreChapters').hidden = !zone?.chapters;
+		byId('loreChapters').onclick = () => { loreSelections.set(region, zone); browse(region, zone); };
+	}
+
+	function showLoremasterRows() {
+		const region = loreRegion;
+		const zone = loreZone;
+		const crumbs = byId('loreCrumbs');
+		crumbs.replaceChildren();
+		function crumb(label, action) {
+			const part = document.createElement(action ? 'button' : 'span');
+			part.textContent = label;
+			if (action) part.onclick = action;
+			else part.setAttribute('aria-current', 'location');
+			if (crumbs.childNodes.length) crumbs.append(' › ');
+			crumbs.append(part);
+		}
+		crumb('Regions', region ? () => browse() : null);
+		if (region) crumb(region.label, zone ? () => browse(region) : null);
+		if (zone) crumb(zone.title);
+		const searchHint = zone ? 'Find a chapter' : region ? 'Find an achievement or zone' : 'Find a region';
+		byId('loreSearch').placeholder = searchHint;
+		byId('loreSearch').setAttribute('aria-label', searchHint);
+		const query = byId('loreSearch').value.trim().toLowerCase();
+		const list = byId('loreRows');
+		list.replaceChildren();
+		const choices = zone ? zone.chapters.map(title => ({ title })) : region ? [region, ...region.zones] : Object.values(loreCatalog);
+		const matches = choices.filter(item => (region ? item.title : item.label).toLowerCase().includes(query));
+		for (const item of matches) {
+			const isZone = region && !zone && item !== region;
+			const row = document.createElement('button');
+			const mark = document.createElement('span');
+			row.className = isZone && item.earned ? 'row done' : 'row';
+			mark.textContent = !region ? '\u203a' : isZone ? (item.earned ? '\u2713' : '\u00b7') : '\u25c7';
+			mark.setAttribute('aria-hidden', 'true');
+			row.append(mark, region ? item.title : item.label);
+			if (!region) row.onclick = () => browse(item);
+			else if (zone) row.onclick = () => {
+				selectLoremaster(region, zone, row);
+				byId('loreKind').textContent = `${zone.title} / Chapter`;
+				byId('loreTitle').textContent = item.title;
+				byId('loreLimit').textContent = 'Stops at the end of this chapter.';
+				byId('loreStart').textContent = 'Play Chapter Only';
+				byId('loreStart').onclick = () => showResult('Chapter guide', item.title, 'Only this chapter is selected.');
+				byId('loreChapters').hidden = true;
+			};
+			else row.onclick = () => {
+				loreSelections.set(region, item);
+				selectLoremaster(region, isZone ? item : null, row);
+			};
+			list.append(row);
+		}
+		byId('loreEmpty').hidden = matches.length > 0;
+		byId('loreDetails').hidden = !region || matches.length === 0;
+		if (region && matches.length) {
+			const previous = matches.indexOf(loreSelections.get(region));
+			if (zone) list.firstElementChild.click();
+			else {
+				const i = previous < 0 ? 0 : previous;
+				selectLoremaster(region, matches[i] === region ? null : matches[i], list.children[i]);
+			}
+		}
+	}
+	byId('loreSearch').oninput = showLoremasterRows;
+
+	function chooseJourney(five) {
+		byId('five').setAttribute('aria-pressed', five);
+		byId('old').setAttribute('aria-pressed', !five);
+		byId('start').onclick = () => showResult('Leveling guide selected',
+			five ? 'Cataclysm: The Five Zones' : 'Cataclysm: Old World Stories',
+			five ? "Finish Exile's Reach, then follow Kalimdor until you can start Mount Hyjal." :
+				"Finish Exile's Reach, then follow Kalimdor through its last chapter.");
+	}
+	byId('five').onclick = () => chooseJourney(true);
+	byId('old').onclick = () => chooseJourney(false);
+	byId('later').onclick = () => showResult('No guide selected', 'Choose when ready',
+		'Open the picker and select Leveling Guides. This prompt will not appear again on this character.');
+
+	function showResult(kind, title, text, offerResume = false) {
+		byId('libraryPanel').hidden = byId('lorePanel').hidden = byId('welcomePanel').hidden = true;
+		byId('resultKind').textContent = kind;
+		byId('outcome').textContent = title;
+		byId('explain').textContent = text;
+		byId('follow').hidden = !offerResume;
+		byId('result').hidden = false;
+		byId('outcome').focus();
+	}
+	byId('resume').onclick = () => showResult('After Blastranaar!  /  Journey continues',
+		chapters[6], "Next quest: Tweedle's Tiny Package. You'll continue through Ashenvale and beyond.");
+	byId('follow').onclick = byId('resume').onclick;
+
+	function showPanel() {
+		const fresh = location.hash === '#welcome';
+		const lore = location.hash === '#loremaster';
+		byId('result').hidden = true;
+		byId('libraryPanel').hidden = fresh || lore;
+		byId('lorePanel').hidden = !lore;
+		byId('welcomePanel').hidden = !fresh;
+		const selected = byId('rows').querySelector('[aria-pressed=true]');
+		if (!fresh && !lore && selected) {
+			const list = byId('rows');
+			list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 3;
+		}
+		byId('character').textContent = fresh ? "Level 1  \u00b7  Horde  \u00b7  Exile's Reach"
+			: lore ? 'Level 80  \u00b7  Horde  \u00b7  No saved journey' : 'Level 33  \u00b7  Horde shaman';
+		for (const link of document.querySelectorAll('nav a')) {
+			if (link.hash === (fresh ? '#welcome' : lore ? '#loremaster' : '#library')) link.setAttribute('aria-current', 'page');
+			else link.removeAttribute('aria-current');
+		}
+	}
+	byId('back').onclick = showPanel;
+	for (const link of document.querySelectorAll('nav a')) link.onclick = showPanel;
+	window.addEventListener('hashchange', showPanel);
+	selectChapter(5);
+	showLoremasterRows();
+	chooseJourney(true);
+	showPanel();
+</script>
+</html>

@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Catalog. Names.lua (ns.Names) loads before Catalog.lua (ns.Catalog); the TOC is never edited. -->
+	<Script file="Names.lua"/>
+	<Script file="Catalog.lua"/>
+</Ui>

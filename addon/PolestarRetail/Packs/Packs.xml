@@ -1,0 +1,10 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Guide-pack loader and version-contract check. Order: constants, grammar, validators (pure), registry, loader. -->
+	<Script file="Constants.lua"/>
+	<Script file="Grammar.lua"/>
+	<Script file="Validate.lua"/>
+	<Script file="ValidateGuide.lua"/>
+	<Script file="ValidateCatalog.lua"/>
+	<Script file="Guides.lua"/>
+	<Script file="Packs.lua"/>
+</Ui>

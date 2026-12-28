@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Retail API adapters. Compat.lua (ns.Compat) loads before Warband.lua (ns.Warband); the TOC is never edited. -->
+	<Script file="Compat.lua"/>
+	<Script file="Warband.lua"/>
+</Ui>

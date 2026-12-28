@@ -1,0 +1,16 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<Script file="Constants.lua"/>
+	<Script file="Namespace.lua"/>
+	<Script file="Api.lua"/>
+	<Script file="Locale.lua"/>
+	<Script file="Messages.lua"/>
+	<Script file="Events.lua"/>
+	<Script file="SavedVars.lua"/>
+	<Script file="Diagnostics.lua"/>
+	<Script file="Commands.lua"/>
+	<Script file="Settings.lua"/>
+	<Script file="Bootstrap.lua"/>
+	<Script file="Levels.lua"/>
+	<Script file="Frames.lua"/>
+	<Script file="Services.lua"/>
+</Ui>

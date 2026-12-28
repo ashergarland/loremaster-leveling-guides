@@ -1,0 +1,13 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Guide play state, step and goal evaluation, waypoint, skip policy, QuestState (see README.md). Order matters: one private table is shared (Engine.lua first). -->
+	<Script file="Engine.lua"/>
+	<Script file="Predicates.lua"/>
+	<Script file="QuestState.lua"/>
+	<Script file="Live.lua"/>
+	<Script file="Done.lua"/>
+	<Script file="Views.lua"/>
+	<Script file="Waypoint.lua"/>
+	<Script file="Nearby.lua"/>
+	<Script file="Play.lua"/>
+	<Script file="Events.lua"/>
+</Ui>

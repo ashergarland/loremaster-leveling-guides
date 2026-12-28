@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Browser (ns.Browser) and the route / Chromie choice screen (ns.RouteChoice); the TOC is never edited. -->
+	<Script file="Browser.lua"/>
+	<Script file="RouteChoice.lua"/>
+</Ui>

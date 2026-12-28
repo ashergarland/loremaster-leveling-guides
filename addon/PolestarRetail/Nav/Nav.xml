@@ -1,0 +1,10 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Nav and Pins load before Arrow and Layers (PORT_AUDIT 7.1 hazard 3); Palette needs Nav; the TOC is never edited. -->
+	<Script file="Nav.lua"/>
+	<Script file="Palette.lua"/>
+	<Script file="MapCanvas.lua"/>
+	<Script file="Regions.lua"/>
+	<Script file="Pins.lua"/>
+	<Script file="Arrow.lua"/>
+	<Script file="Layers.lua"/>
+</Ui>

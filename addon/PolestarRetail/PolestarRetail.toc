@@ -1,0 +1,20 @@
+## Interface: 120107
+## Title: Loremaster Leveling Guides
+## Notes: Level through the story. Earn Loremaster along the way. Follow step-by-step quest directions or finish the chapters you're missing.
+## Author: Polestar contributors (upstream Polestar); independent Retail fork, not an official Polestar release
+## Version: 0.1.40
+## SavedVariables: PolestarRetailDB
+## SavedVariablesPerCharacter: PolestarRetailCharDB
+## X-License: GPL-3.0-only
+## X-Upstream: Polestar v0.5.0.3 (d178df706058302b341d8660d93bc5a94e835cff)
+
+Core\Core.xml
+Compat\Compat.xml
+Engine\Engine.xml
+Nav\Nav.xml
+Packs\Packs.xml
+Catalog\Catalog.xml
+Coordinator\Coordinator.xml
+UI\UI.xml
+Browser\Browser.xml
+Interaction\Interaction.xml

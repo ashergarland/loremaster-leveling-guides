@@ -1,0 +1,36 @@
+# Loremaster Leveling Guides
+
+**Level through the story. Earn Loremaster along the way.**
+
+Loremaster Leveling Guides is a free questing addon for World of Warcraft Retail. Pick an expansion for a new alt or return to a chapter you missed. The guide follows your character's quest progress, groups nearby objectives and points you to the next step.
+
+![Cataclysm, Pandaria and Northrend side by side](https://media.forgecdn.net/attachments/2518/99/alt-adventures-png.png)
+
+**[CurseForge project](https://www.curseforge.com/wow/addons/loremaster-leveling-guides)** · **[Framework source releases](https://github.com/ashergarland/loremaster-leveling-guides/releases)**
+
+## For players
+
+The CurseForge package includes both **Loremaster Leveling Guides** and **Loremaster Leveling Guides: Official Guides**. GitHub contains the framework only. Downloading this repository will not install the quest library.
+
+Once both addons are enabled, type `/llg browse` to choose an expansion, achievement or chapter. Use `/llg settings` to customize the guide window, navigation and quest interactions.
+
+## For developers
+
+Each release tag matches the framework in the corresponding player package. The [runtime](addon/PolestarRetail) is editable Lua, XML and TOC source. No compilation is needed.
+
+| Start here | What it does |
+| --- | --- |
+| [Engine](addon/PolestarRetail/Engine) | Evaluates quest state, advances steps and groups nearby actions. |
+| [Nav](addon/PolestarRetail/Nav) | Drives the waypoint arrow and map pins. |
+| [Browser](addon/PolestarRetail/Browser) and [UI](addon/PolestarRetail/UI) | Display story choices, the active guide and settings. |
+| [Packs](addon/PolestarRetail/Packs) and [registration templates](tools/retail/gen/lib/lua.js) | Register and validate guide data. |
+
+To test a change, start with a matching player installation. Close WoW, back up `Interface/AddOns/PolestarRetail`, then replace that folder with `addon/PolestarRetail` from your checkout. Keep `PolestarRetail_Loremaster` in place. See [the source archive instructions](README.txt) to regenerate the artwork.
+
+## Credits and license
+
+This independent Retail fork adapts [Polestar for WoW Forever v0.5.0.3](https://github.com/Polestar-Guides/polestar/tree/d178df706058302b341d8660d93bc5a94e835cff). Thanks to the Polestar contributors for the original guide and navigation work. The Retail version adds expansion routes, chapter selection and Warband achievement tracking.
+
+The framework is licensed under [GPL-3.0-only](LICENSE). See [Polestar's additional permissions](LICENSE-EXCEPTION.md) and the [third-party notices](addon/PolestarRetail/THIRD_PARTY.md). Original guide content is distributed separately from this repository. Its terms do not restrict the GPL-covered code.
+
+This is not an official Polestar project and is not affiliated with or endorsed by Blizzard Entertainment.

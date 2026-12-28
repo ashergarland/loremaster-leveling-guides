@@ -1,0 +1,7 @@
+# Preserve the exact source archive bytes, including line endings on Windows.
+* -text
+/.gitattributes text eol=lf
+/.gitignore text eol=lf
+/README.md text eol=lf
+*.png binary
+*.tga binary

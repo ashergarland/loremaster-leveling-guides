@@ -1,0 +1,13 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- Guide panel, Theme and Media. Theme first: every later file reads ns.Theme. -->
+	<Script file="Theme.lua"/>
+	<Script file="Media.lua"/>
+	<Script file="UI.lua"/>
+	<Script file="Options.lua"/>
+	<Script file="Launcher.lua"/>
+	<Script file="WhileHere.lua"/>
+	<Script file="QuestItems.lua"/>
+	<Script file="GuideFrame.lua"/>
+	<Script file="StepList.lua"/>
+	<Script file="GuideEnd.lua"/>
+</Ui>
