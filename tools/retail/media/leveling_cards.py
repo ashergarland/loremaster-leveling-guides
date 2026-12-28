@@ -29,7 +29,7 @@ def main():
     defs = ET.fromstring(logo_sheet[0]).find(tag("defs"))
     if defs is None:
         raise ValueError(f"No SVG defs in {source}")
-    media = root / "addon" / "PolestarRetail" / "UI" / "Media" / "Browser"
+    media = root / "addon" / "LoremasterLevelingGuides" / "UI" / "Media" / "Browser"
     media.mkdir(parents=True, exist_ok=True)
     banners = {"forest": "old-world", "volcano": "cataclysm"}
     for scene in defs.findall(f"{tag('symbol')}[@data-preview='true']"):

@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 HERE = Path(__file__).resolve().parent
-OUTPUT = HERE.parents[2] / "addon" / "PolestarRetail" / "UI" / "Media" / "Skins"
+OUTPUT = HERE.parents[2] / "addon" / "LoremasterLevelingGuides" / "UI" / "Media" / "Skins"
 SHEET = Image.open(HERE / "concepts.png").convert("RGBA")
 assert SHEET.size == (1536, 1024)
 RNG = np.random.default_rng(31)

@@ -1,14 +1,15 @@
 Loremaster Leveling Guides - framework source (GPL-3.0-only)
 
-The version is in addon/PolestarRetail/PolestarRetail.toc. That folder
-contains the exact runtime from the player ZIP. No compiler, private guide
-repository, network access or build step is required to edit or run it.
-Edit Lua, XML and TOC directly. With WoW closed, copy PolestarRetail into
-the Retail Interface/AddOns directory. Keep a backup of any previous copy.
+The version is in addon/LoremasterLevelingGuides/LoremasterLevelingGuides.toc.
+That folder contains the exact runtime from the player ZIP. No compiler,
+private guide repository, network access or build step is required to edit or run it.
+Edit Lua, XML and TOC directly. With WoW closed, copy LoremasterLevelingGuides
+into the Retail Interface/AddOns directory. Back up previous copies outside
+AddOns; do not load both versions together. Leave saved data untouched.
 The official guide content is not part of this source archive. To use those
-guides, retain the separate companion addon from the matching player ZIP.
+guides, retain LoremasterLevelingGuides_OfficialGuides from the matching player ZIP.
 
-See LICENSE, LICENSE-EXCEPTION.md and addon/PolestarRetail/THIRD_PARTY.md.
+See LICENSE, LICENSE-EXCEPTION.md and addon/LoremasterLevelingGuides/THIRD_PARTY.md.
 The GPL registration templates for the companion are in
 tools/retail/gen/lib/lua.js. The generated registration calls are also
 readable Lua in the player ZIP. Guide terms do not restrict this code.
@@ -22,7 +23,7 @@ python tools/retail/media/skins.py
 python tools/retail/media/leveling_cards.py
 
 The Node command renders upstream textures to art/Media. Replace only the
-matching UI and Nav files under addon/PolestarRetail/UI/Media; do not install
+matching UI and Nav files under addon/LoremasterLevelingGuides/UI/Media; do not install
 the other upstream outputs. The Python scripts write Skins and Browser in
 that same addon media directory, using the original concepts.png sheet and
 the SVG landscapes in docs/retail/guide-picker.html. Renderer versions may
