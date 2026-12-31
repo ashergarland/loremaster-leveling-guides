@@ -3,5 +3,6 @@
 /.gitattributes text eol=lf
 /.gitignore text eol=lf
 /README.md text eol=lf
+/.github/workflows/*.yml text eol=lf
 *.png binary
 *.tga binary

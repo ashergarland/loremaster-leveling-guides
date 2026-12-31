@@ -1,0 +1,153 @@
+name: Upload to CurseForge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (for example, v0.1.67)
+        required: true
+        type: string
+      dry_run:
+        description: Verify the ZIP and CurseForge version without uploading
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: curseforge-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: >-
+      github.repository == 'ashergarland/loremaster-leveling-guides' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      CF_API: https://wow.curseforge.com/api
+      CF_PROJECT_ID: '1910802'
+    steps:
+      - name: Verify published player package
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable release tag in the form vX.Y.Z." >&2
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          asset="LoremasterLevelingGuides-$version.zip"
+          source="LoremasterLevelingGuides-$version-framework-source.zip"
+          work="$RUNNER_TEMP/llg-curseforge"
+          mkdir "$work"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$work/release.json"
+          jq -e --arg tag "$RELEASE_TAG" \
+            '.tag_name == $tag and .draft == false and .prerelease == false' \
+            "$work/release.json" > /dev/null ||
+            { echo "Expected a published, stable GitHub release." >&2; exit 1; }
+          jq -e --arg source "$source" \
+            'any(.assets[]; .name == $source and .state == "uploaded")' \
+            "$work/release.json" > /dev/null ||
+            { echo "Attach the matching framework source ZIP before submitting." >&2; exit 1; }
+          digest="$(jq -er --arg asset "$asset" '
+            [.assets[] | select(.name == $asset and .state == "uploaded")]
+            | if length == 1 then .[0].digest else error("Expected exactly one uploaded " + $asset) end
+            | if type == "string" and test("^sha256:[0-9a-f]{64}$")
+              then ltrimstr("sha256:") else error("Missing GitHub asset SHA-256") end
+          ' "$work/release.json")"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$work"
+          cd "$work"
+          printf '%s  %s\n' "$digest" "$asset" | sha256sum --check
+
+          game_version="$(python3 - "$asset" "$version" <<'PY'
+          import re
+          import sys
+          from zipfile import ZipFile
+
+          asset, version = sys.argv[1:]
+          runtime = "LoremasterLevelingGuides"
+          pack = runtime + "_OfficialGuides"
+          with ZipFile(asset) as archive:
+              names = archive.namelist()
+              if {name.split("/")[0] for name in names} != {runtime, pack}:
+                  sys.exit("Expected only the runtime and official guide folders in the ZIP.")
+              if len(names) != len({name.lower() for name in names}):
+                  sys.exit("Duplicate ZIP paths.")
+              if f"{pack}/Catalog.lua" not in names or not any(
+                  re.fullmatch(rf"{pack}/Guides(?:_[0-9]+)?\.lua", name) for name in names
+              ):
+                  sys.exit("Official catalog or guide data is missing.")
+              tocs = [archive.read(f"{addon}/{addon}.toc").decode("utf-8-sig") for addon in (runtime, pack)]
+              if any("X-Playtest-Build" in toc for toc in tocs):
+                  sys.exit("Private playtest package: refusing to upload.")
+              if re.findall(r"^## Version:\s*(\S+)", tocs[0], re.M) != [version]:
+                  sys.exit("Runtime TOC version does not match the release tag.")
+              interfaces = [re.findall(r"^## Interface:[ \t]*([0-9]{5,6})[ \t]*\r?$", toc, re.M) for toc in tocs]
+              if len(interfaces[0]) != 1 or interfaces[0] != interfaces[1]:
+                  sys.exit("Expected one matching Retail TOC interface in both addons.")
+              interface = int(interfaces[0][0])
+              print(f"{interface // 10000}.{interface // 100 % 100}.{interface % 100}")
+          PY
+          )"
+          printf 'game_version=%s\n' "$game_version" >> "$GITHUB_OUTPUT"
+          printf 'Verified %s for Retail %s.\n' "$asset" "$game_version"
+
+      - name: Resolve Retail version and submit
+        env:
+          CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          GAME_VERSION: ${{ steps.package.outputs.game_version }}
+        shell: bash
+        run: |
+          : "${CF_TOKEN:?Set the CURSEFORGE_API_TOKEN Actions secret.}"
+          if [[ "$DRY_RUN" != true && "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo "Check CurseForge Files before starting a new manual upload; reruns do not submit." >&2
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          asset="LoremasterLevelingGuides-$version.zip"
+          source_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/LoremasterLevelingGuides-$version-framework-source.zip"
+          cd "$RUNNER_TEMP/llg-curseforge"
+          version_id="$(curl -q --fail --silent --show-error --max-time 60 \
+            -H "X-Api-Token: $CF_TOKEN" "$CF_API/game/wow/versions" |
+            jq -er --arg version "$GAME_VERSION" '
+              [.[] | select(.name == $version and .gameVersionTypeID == 517)]
+              | if length == 1 and (.[0].id | type == "number" and . > 0 and floor == .)
+                then .[0].id else error("No unique CurseForge Retail entry for " + $version) end
+            ')"
+          jq --arg version "$version" --arg source "$source_url" --argjson id "$version_id" '{
+            displayName: ("Loremaster Leveling Guides " + $version),
+            changelog: ((.body // "") + "\n\n[Matching framework source (not an addon)](" + $source + ")"),
+            changelogType: "markdown",
+            gameVersions: [$id],
+            releaseType: "release"
+          }' release.json > metadata.json
+
+          if [[ "$DRY_RUN" == true ]]; then
+            printf 'Dry run passed: %s targets CurseForge project %s, Retail %s (ID %s). Nothing uploaded.\n' \
+              "$asset" "$CF_PROJECT_ID" "$GAME_VERSION" "$version_id" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Do not retry a POST that CurseForge may already have accepted.
+          if ! status="$(curl -q --silent --show-error --max-time 300 \
+            -H "X-Api-Token: $CF_TOKEN" --form 'metadata=<metadata.json' \
+            --form "file=@$asset;type=application/zip" --output response.json \
+            --write-out '%{http_code}' "$CF_API/projects/$CF_PROJECT_ID/upload-file")" ||
+            [[ "$status" != 2[0-9][0-9] ]]; then
+            echo "CurseForge upload did not confirm success (HTTP ${status:-unknown}). Check Files before retrying." >&2
+            exit 1
+          fi
+          file_id="$(jq -er '.id | select(type == "number" and . > 0 and floor == .)' response.json)" ||
+            { echo "No CurseForge file ID returned. Check Files before retrying." >&2; exit 1; }
+          printf 'Submitted %s to CurseForge for review: [file %s](https://www.curseforge.com/wow/addons/loremaster-leveling-guides/files/%s).\n' \
+            "$asset" "$file_id" "$file_id" | tee -a "$GITHUB_STEP_SUMMARY"
