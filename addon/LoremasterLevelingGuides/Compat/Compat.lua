@@ -188,6 +188,39 @@ local function questPoint(map, x, y)
 	return { map = map, x = x * 100, y = y * 100 }
 end
 
+-- Only a visible quest start on this map is offer evidence. A quest line's
+-- other members, its account credit and an empty response say nothing.
+function Compat.AvailableQuestStarts(map)
+	local starts = {}
+	if not isId(map) then return starts end
+	local ok, rows = call("C_QuestLine.GetAvailableQuestLines", map)
+	if not ok or IsSecret(rows) or type(rows) ~= "table" then return starts end
+	for _, row in ipairs(rows) do
+		if not IsSecret(row) and type(row) == "table" and readBoolean(rawget(row, "isHidden")) == false
+			and readBoolean(rawget(row, "isQuestStart")) == true and readInteger(rawget(row, "startMapID"), 1) == map then
+			local id = readInteger(rawget(row, "questID"), 1)
+			if id then starts[id] = true end
+		end
+	end
+	return starts
+end
+
+function Compat.LoggedQuestIds()
+	local ok, count = call("C_QuestLog.GetNumQuestLogEntries")
+	count = ok and readInteger(count)
+	if not count or count > 1000 then return nil end
+	local ids = {}
+	for i = 1, count do
+		local found, row = call("C_QuestLog.GetInfo", i)
+		if not found or IsSecret(row) or type(row) ~= "table" then return nil end
+		if readBoolean(rawget(row, "isHeader")) == false then
+			local id = readInteger(rawget(row, "questID"), 1)
+			if id then ids[id] = true end
+		end
+	end
+	return ids
+end
+
 -- Only the map-specific API returns a pair in the requested map's frame.
 function Compat.NextQuestWaypoint(questId, preferredMap, audit)
 	if not isId(questId) then return nil end
@@ -210,6 +243,32 @@ function Compat.NextQuestWaypoint(questId, preferredMap, audit)
 	local point = ok and questPoint(map, x, y) or nil
 	if audit then audit.questLookup = point and "valid" or result(name, ok, map, x, y) end
 	return point
+end
+
+-- The world map's own pin for a logged quest on this map. For a quest that is
+-- ready to hand in, it is the "?" at the turn-in, even without a waypoint chain.
+function Compat.QuestMapPin(questId, map, audit)
+	if not isId(questId) or not isId(map) then return nil end
+	local name = "C_QuestLog.GetQuestsOnMap"
+	local ok, rows = call(name, map)
+	local status
+	if not Api.Has(name) then status = "unavailable"
+	elseif not ok then status = "failed"
+	elseif IsSecret(rows) or type(rows) ~= "table" then status = "unreadable"
+	else
+		status = "empty"
+		for _, row in ipairs(rows) do
+			if IsSecret(row) or type(row) ~= "table" then
+				status = "unreadable"
+			elseif readInteger(rawget(row, "questID"), 1) == questId then
+				local point = questPoint(map, rawget(row, "x"), rawget(row, "y"))
+				if audit then audit.pinLookup = point and "valid" or "invalid" end
+				return point
+			end
+		end
+	end
+	if audit then audit.pinLookup = status end
+	return nil
 end
 
 function Compat.NextQuestWaypointText(questId)

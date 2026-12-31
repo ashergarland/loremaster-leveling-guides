@@ -56,7 +56,8 @@ local function toggleMenu()
 end
 
 local function build(map)
-	button = CreateFrame("Button", nil, map)
+	-- Named so minimap button collectors (Daylight UI, MinimapButtonButton, ...) recognize it.
+	button = CreateFrame("Button", "LoremasterLevelingGuidesMinimapButton", map)
 	button:SetFrameLevel(map:GetFrameLevel() + 10)
 	button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	button:RegisterForDrag("LeftButton")

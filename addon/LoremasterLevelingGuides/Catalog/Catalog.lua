@@ -573,13 +573,13 @@ local racial = {
 	Tauren = { maps = {462, 7}, quests = {14449, 14452, 24852, 14458, 24861, 23733}, exit = {24215} },
 	Scourge = { maps = {465, 18}, quests = {24959, 28608, 26799, 24960, 24961, 24970, 24971}, exit = {24972} },
 	BloodElf = { maps = {467, 94}, quests = {8325, 8326, 8327, 8334, 8335, 8347, 9704, 9705}, exit = {8350} },
-	Goblin = { maps = {194, 195, 196, 197, 174, 175, 176, 177, 178}, quests = {14138, 14153, 14239, 25202, 25244, 25266}, exit = {25267, 25275} },
+	Goblin = { maps = {194, 195, 196, 197, 174, 175, 176, 177, 178}, quests = {14138, 26711, 26712, 14109, 14110, 14113, 14153, 28414, 24520, 14070, 14115, 14116, 14239, 14474, 25202, 25244, 25266}, exit = {25267, 25275} },
 	Human = { maps = {425, 37}, quests = {28757, 28762, 28763, 28764, 28765, 28766, 28767, 29078, 31139, 26389, 26390}, exit = {54} },
 	Dwarf = { maps = {427, 27}, quests = {182, 218}, exit = {26380} },
 	Gnome = { maps = {30, 469, 27}, quests = {27670, 28167, 27671, 28169, 27635, 27674, 26364}, exit = {26373} },
 	NightElf = { maps = {460, 57}, quests = {28713, 28714, 28723, 28728, 28729, 28730, 28731}, exit = {14039} },
 	Draenei = { maps = {468, 97}, quests = {9279, 9280, 9283, 9293, 9311, 9312}, exit = {9313} },
-	Worgen = { maps = {202, 179}, quests = {14078, 14091, 14093, 14094, 24904}, exit = {26706, 28517} },
+	Worgen = { maps = {202, 179}, quests = {14078, 14091, 14093, 14094, 24930, 24904}, exit = {26706, 28517} },
 	Pandaren = { maps = {378}, quests = {30027, 30033, 30034, 30035, 30036, 30037, 30038, 29406, 29800, 31450},
 		Alliance = {31450, 30987}, Horde = {31450, 31012, 31013} },
 	Dracthyr = { maps = {2118, 2109, 2110, 2111}, quests = {64863, 64865, 64866, 65100},
@@ -696,6 +696,10 @@ function Catalog.LiveStarter(saved, worldStory)
 	live.key, live.faction = key, p.faction
 	if quest then return live end
 	live.text = "Accept a starter quest or track one on your map."
+	if p.race == "Goblin" and p.mapId == 194 and questDone(24520) == true and questDone(14070) == true
+		and questDone(26712) == false and questDone(26711) == false then
+		live.text = "Check your partner at KTC Headquarters for Off to the Bank."
+	end
 	if not exit then
 		live.text = "Finish the introduction and choose your faction in game"
 		return live
@@ -855,28 +859,243 @@ function Catalog.SpecialStarter(savedRoute)
 	return { id = route.id, entry = entryId, exited = exited, arrival = capitals[p.faction], title = route.title }
 end
 
-function Catalog.RacialStarter(savedRoute)
+-- Reviewed starts only, not exits. Megs offers tryouts independently of
+-- the bank and Sassy's errand. Gilneas accepts the Monk report for 14157 but not 24930.
+local openings = {
+	Goblin = { classes = {"MAGE", "PRIEST", "WARLOCK"}, maps = {194, 195, 196, 197},
+		quests = {14138, 14075, 14069, 25473, 28349, 90869, 14071, 24567, 24488, 24502, 24503, 24520, 14070},
+		beyond = {26712, 14109, 14113, 14115, 14116, 14239} },
+	Worgen = { classes = {"MONK"}, maps = {202},
+		quests = {14078, 14091, 14093, 14098, 14094, 14099, 75190, 75189, 14157}, beyond = {24930, 24904} },
+}
+local chip = {26711, 14110, 14153, 25202, 25244}
+local kezanOrder = {14138, 14075, 14069, 25473, 28349, 90869, 14071, 26712, 14109, 14070,
+	24567, 24488, 24502, 24503, 24520, 14113, 14115}
+local candy = { maps = openings.Goblin.maps, beyond = {14116, 14239},
+	quests = {14138, 14075, 14069, 25473, 28349, 90869, 14071, 24567, 24488, 24502, 24503, 24520,
+		14070, 26712, 14109, 14113, 14115} }
+local escape = { maps = openings.Goblin.maps, beyond = {14239},
+	quests = {14116, 14120, 14122, 14121, 14123, 14124, 14125, 14126} }
+local beach = { quests = {14239, 14474, 14014, 14019, 14473, 14248, 14021, 14031, 14233, 14234, 14235,
+	14236, 14303, 14237, 14238, 14240, 14241, 14242, 14326, 14243, 14445, 14244, 14245, 27139, 24671,
+	24741, 24744, 24816, 24817, 24856, 24858, 24859, 24864, 24868, 24897, 24901}, beyond = {14001} }
+-- 14474 replaces 14001 for casters; these follow-ups accept either rescue.
+local afterRescue = { [14014] = true, [14019] = true, [14473] = true }
+
+local function openingFor(p)
+	local opening = openings[p.race]
+	if not opening or not hasValue(opening.classes, p.class) then return end
+	if opening == openings.Goblin then
+		-- The caster rescue keeps its own beach view through the town defense.
+		if questDone(14474) == true then
+			if questDone(24901) == true then return end
+			return beach
+		end
+		local landing = questActive(14239) == true or questDone(14239) == true or questActive(14474) == true
+		if (p.mapId == 174 and (landing or questDone(14126) == true))
+			or (hasValue(opening.maps, p.mapId) and landing) then return beach end
+	end
+	if opening == openings.Goblin and questDone(14071) == true
+		and (questActive(26712) == true or questDone(26712) == true) then
+		if questDone(14115) == true and questDone(14113) == true and questDone(26712) == true then return escape end
+		return candy
+	end
+	return opening
+end
+
+function Catalog.RacialFallback(p, routeId)
+	return hasValue(races[p.faction], p.race) and starterProfile(p) == racial[p.race]
+		and (p.race == "Goblin" or openingFor(p)) and routeId == "route:start-core-" .. p.race:lower()
+end
+
+function Catalog.RecheckRacialStarter(p, routeId, quest)
+	if routeId == "route:start-core-goblin" and (hasValue(chip, quest) or quest == 26712
+		or quest == 28414 or quest == 24520 or quest == 14115
+		or quest == 14126 or quest == 14239 or quest == 14474 or quest == 24901) then return true end
+	local opening = openingFor(p)
+	if not opening or not Catalog.RacialFallback(p, routeId) then return false end
+	if opening == beach then return true end
+	local last = opening.quests[#opening.quests]
+	return quest == last or hasValue(opening.beyond, quest) or questDone(last) == true
+		or not hasValue(opening.maps, p.mapId)
+end
+
+-- Bound every engine consumer (including nearby and dialog scans) without
+-- editing the registry or counting an opening as a completed connector.
+function Catalog.PlayableGuide(def)
+	local race = def.id and def.id:match("/connector/start%-core%-(%a+)$")
+	local leaving = def.id and def.id:match("/connector/start%-core%-goblin%-escape$")
+	local landing = def.id and def.id:match("/connector/start%-core%-goblin%-isles$")
+	if leaving or landing then race = "goblin" end
+	if not race then return def end
+	local p = Catalog.Player()
+	local opening = openingFor(p)
+	if not opening or p.race:lower() ~= race then return def end
+	if (opening == escape) ~= (leaving ~= nil) or (opening == beach) ~= (landing ~= nil) then return end
+	local view = {}
+	for k, v in pairs(def) do view[k] = v end
+	view.steps, view.starterOpening = {}, true
+	if landing then
+		local wake, pods = def.steps[1], def.steps[2]
+		if not wake or wake.key ~= "q14239" or not pods or pods.key ~= "q14001" then return end
+		local pickup, rescue, handIn = unpack(pods.goals)
+		if not pickup or pickup.t ~= "accept" or pickup.npc ~= 36600 or pickup.map ~= 174
+			or not rescue or rescue.t ~= "complete"
+			or not handIn or handIn.t ~= "turnin" or handIn.npc ~= 35650 or handIn.map ~= 174 then return end
+		-- The caster variant shares the two NPCs, not the melee objective pin.
+		-- Use its own live quest area for the rescue.
+		view.steps = {wake, { key = "q14474", title = pods.title, connector = true, only = wake.only, goals = {
+			{ t = "accept", quest = 14474, title = pods.title, npc = pickup.npc, map = pickup.map,
+				x = pickup.x, y = pickup.y, requires = pickup.requires },
+			{ t = "complete", quest = 14474, title = pods.title, map = 174,
+				note = "Open floating escape pods to rescue six survivors." },
+			{ t = "turnin", quest = 14474, title = pods.title, npc = handIn.npc, map = handIn.map,
+				x = handIn.x, y = handIn.y },
+		} }}
+		if #def.steps ~= #beach.quests then return end
+		for i = 3, #def.steps do
+			local step = def.steps[i]
+			local q = tonumber(step.key and step.key:match("^q(%d+)$"))
+			if q ~= beach.quests[i] then return end
+			if afterRescue[q] then
+				local copy, goals = {}, {}
+				for k, v in pairs(step) do copy[k] = v end
+				for gi, goal in ipairs(step.goals) do
+					local g = goal
+					local req = goal.requires
+					if goal.t == "accept" then
+						if not req or req.quest ~= 14001 or req.state ~= "completed" or req.all or req.any then return end
+						g = {}
+						for k, v in pairs(goal) do g[k] = v end
+						g.requires = { quest = 14474, state = "completed" }
+					end
+					goals[gi] = g
+				end
+				copy.goals = goals
+				step = copy
+			end
+			view.steps[i] = step
+		end
+		return view
+	end
+	if p.race == "Goblin" then view.title = "Kezan" end
+	local order = race == "goblin" and not leaving and kezanOrder or opening.quests
+	local steps, n = {}, 0
+	for _, step in ipairs(def.steps) do
+		if not step.only or ns.Engine.Matches(step.only, p) == true then
+			local q = order[n + 1]
+			if not q then break end
+			if not step.connector or step.key ~= "q" .. q then return end
+			for _, goal in ipairs(step.goals) do
+				if goal.quest ~= q then return end
+			end
+			if q == 90869 then
+				local choice = {}
+				for k, v in pairs(step) do choice[k] = v end
+				choice.note = "Choose your partner with Sassy, then return to Megs."
+				step = choice
+			end
+			steps[q], n = step, n + 1
+		end
+	end
+	-- Keep Coach's same-visit offer first. Reinsert the reviewed parallel
+	-- jobs when back at headquarters; never infer the player's partner.
+	for i, q in ipairs(opening.quests) do
+		if not steps[q] then return end
+		view.steps[i] = steps[q]
+	end
+	-- Candy can show the first bank offer before its acceptance identifies
+	-- the branch. Keep it out of navigation and normal pickup scans.
+	if opening == openings.Goblin then view.starterOffer = steps[26712] end
+	return view
+end
+
+function Catalog.StarterOffer(guide, offered)
+	local step = guide and guide.starterOpening and guide.starterOffer
+	if not step or not offered or not offered[26712] or offered[26711]
+		or questDone(14071) ~= true or questDone(90869) ~= true then return end
+	for _, q in ipairs(chip) do
+		if questActive(q) ~= false or questDone(q) ~= false then return end
+	end
+	return step
+end
+
+-- A completed counterpart can accompany the personal Candy chain. Never
+-- treat an active Chip quest, or its completion alone, as Candy progress.
+local function pairedCandyCredit(q)
+	if questDone(14071) ~= true or questDone(26712) ~= true then return false end
+	if q == 26711 then return true end
+	if q == 14110 then return questActive(14109) == true or questDone(14109) == true end
+	-- Lost Isles pairs share prerequisites and an objective NPC; later quests require both.
+	if q == 25202 then return questDone(25203) == true end
+	if q == 25244 then return questDone(25243) == true end
+	return q == 14153 and questDone(14113) == true and questDone(14109) == true
+end
+
+-- A saved live starter can be between offers, with nothing left in the log
+-- to identify the authored route. Only rejoin at a proven landfall boundary.
+local function resumeLandfall(p, liveKey)
+	if p.race ~= "Goblin" or not p.class or liveKey ~= "Goblin:" .. p.class
+		or questDone(25251) ~= true then return false end
+	if p.mapId == capitals[p.faction] then return questDone(25267) == true end
+	if questDone(25267) ~= false then return false end
+	return p.mapId == 174 and questDone(25266) == false or p.mapId == 1 and questDone(25266) == true
+end
+
+function Catalog.RacialStarter(savedRoute, liveKey)
 	local p = Catalog.Player()
 	if not p.race or not hasValue(races[p.faction], p.race) then return end
 	local profile = starterProfile(p)
 	if not profile or profile ~= racial[p.race] then return end
-	if p.race == "Worgen" and p.class == "MONK" then return end
-	if p.race == "Goblin" then
-		if not hasValue({"WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "MONK"}, p.class) then return end
-		for _, q in ipairs({14153, 25202, 25244}) do
-			if questActive(q) ~= false or questDone(q) ~= false then return end
+	local opening = openingFor(p)
+	if p.race == "Goblin" and opening ~= beach then
+		if not opening and questDone(14474) ~= true
+			and not hasValue({"WARRIOR", "HUNTER", "ROGUE", "SHAMAN", "MONK"}, p.class) then return end
+		for _, q in ipairs(chip) do
+			local done = questDone(q)
+			local paired = done == true and pairedCandyCredit(q)
+			if questActive(q) ~= false or (done ~= false and not paired) then return end
 		end
 	end
 	local route, entry = Catalog.StarterSegment("start-core-" .. p.race:lower())
 	if not route or route.faction ~= p.faction then return end
 	local terminal = route.endCondition
 	if not terminal or terminal.type ~= "quest" then return end
+	if opening then
+		if savedRoute and savedRoute ~= route.id or opening ~= beach and not hasValue(opening.maps, p.mapId) then return end
+		-- A live alternate is unmapped. A finished alternate is a valid
+		-- prerequisite of 24520, even when the vehicle quest also has credit.
+		if p.race == "Goblin" and opening ~= beach and questActive(28414) ~= false then return end
+		-- Retail can also flag 14001 when a caster turns in 14474.
+		local rescued = opening == beach and questDone(14474) == true
+		for _, q in ipairs(opening.beyond) do
+			if questActive(q) ~= false or not rescued and questDone(q) ~= false then return end
+		end
+		local live = Catalog.LiveStarter(nil, true)
+		if not live or live.exit or live.quest and not hasValue(opening.quests, live.quest) then return end
+		local first = route.guides and route.guides[opening == beach and 3 or opening == escape and 2 or 1]
+		local def = first and guideDef(first.guide)
+		local view = def and Catalog.PlayableGuide(def)
+		if not view or not view.starterOpening then return end
+		if opening == openings.Goblin then
+			local news, errand = questDone(24520), questDone(14070)
+			if news == nil or errand == nil or news and errand then return end
+		elseif questDone(opening.quests[#opening.quests]) ~= false then return end
+		if not savedRoute and p.level >= 10 and opening ~= beach then
+			local active = false
+			for _, q in ipairs(opening.quests) do
+				if questActive(q) == true then active = true break end
+			end
+			if not active then return end
+		end
+		return { id = route.id, entry = entry, opening = first.guide }
+	end
 	local nearby, nearbyEntry = Catalog.StarterSegment("start-nearby-" .. p.race:lower())
 	if nearby and nearby.faction ~= p.faction then nearby, nearbyEntry = nil, nil end
 	if savedRoute then
 		if savedRoute ~= route.id and not (nearby and savedRoute == nearby.id) then return end
 	else
-		if not activeIn(route) then
+		if not activeIn(route) and not resumeLandfall(p, liveKey) then
 			if p.level >= 10 or not hasValue(profile.maps, p.mapId) then return end
 			local live = Catalog.LiveStarter(nil, true)
 			if not live or live.exit or live.quest then return end
@@ -1288,8 +1507,11 @@ function Catalog.DragonEntry(path, player)
 		or not route.endCondition or route.endCondition.value ~= path.stopQuest
 		or i.owners[route.id] ~= i.owners[path.routeId] or i.owners[entry.id] ~= i.owners[route.id] then return end
 	local first = variant == "direct" and "connector/dragonflight-alarm"
-		or variant == "embassy" and "ach-16401-crit-55241" or "connector/" .. prefix .. "invitation"
-	if not route.guides[1] or route.guides[1].guide ~= "llg-official-guides/" .. first
+		or variant == "embassy" and "connector/dragonflight-hope" or "connector/" .. prefix .. "invitation"
+	local actual = route.guides[1] and route.guides[1].guide
+	-- Older independently versioned packs started the embassy route with the side chapter.
+	local legacy = variant == "embassy" and actual == "llg-official-guides/ach-16401-crit-55241"
+	if (actual ~= "llg-official-guides/" .. first and not legacy)
 		or route.guides[#route.guides].guide ~= i.routes[path.routeId].guides[path.last].guide then return end
 	return route.id, entry.id
 end
@@ -1578,7 +1800,16 @@ function Catalog.Personal(guideId)
 	local def = guideDef(guideId)
 	local work = personal(def)
 	local eligibility = (def and def.eligibility) or (rec and rec.eligibility)
-	work.eligibility, work.reasons, work.missing = evaluate(def, rec, eligibility, work.requires)
+	local requires = work.requires
+	if def and guideId:match("/connector/start%-core%-goblin%-isles$") then
+		local view = Catalog.PlayableGuide(def)
+		if view and view.starterOpening then
+			-- The next playable pickup is 14474, not the next raw chapter step.
+			-- Keep the full chapter's completion accounting unchanged.
+			requires = personal(view).requires
+		end
+	end
+	work.eligibility, work.reasons, work.missing = evaluate(def, rec, eligibility, requires)
 	-- Loose connector starts don't pass through an entry. In particular the
 	-- legacy capital welcomes must never turn into unsolicited accept steps.
 	local start = def and K.EXILES_REACH[def.faction]

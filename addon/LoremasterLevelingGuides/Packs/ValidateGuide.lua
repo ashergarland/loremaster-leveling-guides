@@ -302,8 +302,8 @@ local function checkSpots(r, spots, path, where)
 					bad("spot " .. i .. ": " .. key .. " must be a number from 0 to 100 with at most one decimal", at .. "." .. key)
 				end
 			end
-			if s.r ~= nil and (type(s.r) ~= "number" or not (s.r >= 1 and s.r <= K.MAX_RADIUS)) then
-				bad("spot " .. i .. ": r must be a number from 1 to " .. K.MAX_RADIUS, at .. ".r")
+			if s.r ~= nil and (type(s.r) ~= "number" or not (s.r == 0 or (s.r >= 1 and s.r <= K.MAX_RADIUS))) then
+				bad("spot " .. i .. ": r must be 0 or a number from 1 to " .. K.MAX_RADIUS, at .. ".r")
 			end
 			if s.n ~= nil and type(s.n) ~= "string" and type(s.n) ~= "number" then
 				bad("spot " .. i .. ": n must be a string or a number", at .. ".n")

@@ -200,6 +200,63 @@ local function acherus(ctx, key, goal, r)
 	end
 end
 
+local MEGS = { t = "turnin", quest = 90869, npc = 34874, map = 194, x = 58.3, y = 76.4,
+	title = "It's All in the Image", text = "Megs Dreadshredder" }
+
+-- Match named personal tasks, not DB2 indices or the first area pin.
+local function stop(text, x, y, note)
+	return { t = "complete", map = 194, x = x, y = y, text = text, note = note }
+end
+
+local KEZAN = {
+	[14071] = {
+		stop("Izzy", 58, 85.9, "Drive the Hot Rod to Izzy by the pool."),
+		stop("Gobber", 60.4, 49.3, "Drive the Hot Rod to Gobber at the highway junction."),
+		stop("Ace", 47.8, 38.1, "Drive the Hot Rod to Ace at the gas station."),
+	},
+	[14070] = {
+		stop("Bruno", 45.3, 74.8, "Beat down Bruno Flameretardant."),
+		stop("Frankie", 36.8, 70, "Beat down Frankie Gearslipper."),
+		stop("Jack the Hammer", 35.1, 77.9, "Beat down Jack the Hammer."),
+		stop("Sudsy", 41.7, 81.9, "Beat down Sudsy Magee."),
+	},
+	[14109] = {
+		stop("Hip New Outfit", 37.7, 55.5, "Buy the Hip New Outfit from Szabo."),
+		stop("Shiny Bling", 34.8, 45.8, "Buy Shiny Bling from Gappy Silvertooth."),
+		stop("Cool Shades", 40.3, 45.8, "Buy Cool Shades from Missa Spekkies."),
+	},
+	[14123] = {
+		stop("Falcon", 16.1, 46, "Pick up Maldy's Falcon."),
+		stop("Goblin Lisa", 12.8, 35.2, "Pick up The Goblin Lisa."),
+		stop("Ultimate Bomb", 20, 30.8, "Pick up The Ultimate Bomb."),
+	},
+}
+
+local function kezan(goal, r)
+	local q = goal.quest
+	if r.done or goal.map ~= 194 or QS.IsOnQuest(q) ~= true or Compat.GetPlayerMapId() ~= 194 then return end
+	if q == 90869 and goal.t == "turnin" and not goal.npc and not goal.object and QS.ReadyForTurnIn(q) == true then
+		r.finisher, r.interaction = MEGS, MEGS
+		return
+	end
+	if goal.t ~= "complete" or not KEZAN[q] then return end
+	for _, point in ipairs(KEZAN[q]) do
+		for _, task in ipairs(r.tasks or {}) do
+			if task.finished == false and task.need == 1 and task.text
+				and task.text:find("%f[%a]" .. point.text .. "%f[%A]") then
+				r.interaction, r.direction = point, point.note
+				r.objective, r.objectiveIndex = task.text, task.objectiveIndex
+				r.have, r.need = task.have, task.need
+				return
+			end
+		end
+	end
+	r.liveOnly = true
+	if q == 14071 and r.objective and r.objective:find("Keys to the Hot Rod", 1, true) then
+		r.direction = "Use the Keys to the Hot Rod."
+	end
+end
+
 local function questObjective(goal, r)
 	local q, oi = goal.quest, goal.oi
 	if QS.IsCompleted(q) == true or QS.IsComplete(q) == true or QS.ReadyForTurnIn(q) == true then
@@ -268,6 +325,14 @@ local function liveObjective(step, goal, r)
 	end
 	if not first and list and next(indexed) then return end
 	r.direction = Compat.NextQuestWaypointText(q)
+	if q == 14021 and goal.t == "complete" and ready == false then
+		r.direction = "If your Frightened Miner dies, ask Foreman Dampwick for another."
+	elseif q == 24744 and goal.t == "complete" and goal.map == 174 and ready == false and not r.unknown
+		and first and #tasks == 1 and first.type == "item" and first.text and first.finished == false
+		and first.have == 0 and first.need == 1 then
+		r.searchTarget = "Mechachicken"
+		r.direction = "Kill Mechachicken, then pick up the egg."
+	end
 	if first then
 		r.tasks, r.multiple = tasks, #list > 1
 		r.objective = first.text or fallback
@@ -365,26 +430,27 @@ function P.goalState(ctx, step, goal, gi)
 	local ticked = ctx.gs.ticks[key] == true
 	if t == "note" then r.passive, r.done = true, true return r end
 	local trip, startsAtChromie
+	local guide = ctx.guide or P.guide
 	if t == "goto" and ns.Catalog and ns.Catalog.IsChromieTrip then
-		trip, startsAtChromie = ns.Catalog.IsChromieTrip(P.guide)
+		trip, startsAtChromie = ns.Catalog.IsChromieTrip(guide)
 	end
 	if trip then
-		local gate = ns.Catalog.ChromieGate({ expansion = P.guide.expansion })
-		local campaign = P.guide.expansion ~= "cataclysm"
+		local gate = ns.Catalog.ChromieGate({ expansion = guide.expansion })
+		local campaign = guide.expansion ~= "cataclysm"
 		if campaign and ns.Catalog.ExilesReachInProgress() ~= false then
 			r.blocked = true
 			return r
 		end
-		if startsAtChromie and step == P.guide.steps[1] then
+		if startsAtChromie and step == guide.steps[1] then
 			r.done = gate.active == true
 			if not r.done and (gate.state ~= true or gate.reason == "wrong") then r.blocked = true end
 			return r
 		elseif not gate.active then
 			r.blocked = true
 			return r
-		elseif campaign and step == P.guide.steps[#P.guide.steps] then
+		elseif campaign and step == guide.steps[#guide.steps] then
 			r.done = ctx.reached and Engine.AtLanding(goal)
-			if not r.done and P.guide.expansion == "wrath-of-the-lich-king" and P.guide.faction == "Alliance"
+			if not r.done and guide.expansion == "wrath-of-the-lich-king" and guide.faction == "Alliance"
 				and goal.map == 114 and Compat.GetPlayerMapId() == KRAKEN_DOCK.map then
 				r.entrance = KRAKEN_DOCK
 				r.direction = northrendOffer()
@@ -401,6 +467,7 @@ function P.goalState(ctx, step, goal, gi)
 	if simple(goal, t, r) then
 		if t == "turnin" or t == "complete" then liveObjective(step, goal, r) end
 		if step.connector then acherus(ctx, key, goal, r) end
+		if step.connector and (KEZAN[goal.quest] or goal.quest == 90869) then kezan(goal, r) end
 		if t == "turnin" and goal.quest == 25324 and goal.npc == 40139 and goal.map == BARROW_DENS.map then
 			barrowDens(ctx, key, goal, r)
 		end

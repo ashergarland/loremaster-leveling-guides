@@ -74,7 +74,15 @@ function P.computeWaypoint(audit)
 			t = starter.ready and "turnin" or "complete" }
 	end
 	local cache = P.evaluate()
-	local i = Engine.GetNearbyFocus() or (cache and cache.live)
+	local focus, _, nearby = Engine.GetNearbyFocus()
+	if nearby then
+		if audit then
+			audit.step, audit.questId, audit.action = nearby.key, nearby.quest, nearby.kind
+			audit.goalIndex, audit.selected = nearby.goal, "nearby"
+		end
+		return nearby.waypoint
+	end
+	local i = focus or (cache and cache.live)
 	if not i then
 		if audit then audit.reason = cache and cache.finished and "finished" or "no-step" end
 		return nil
@@ -83,7 +91,10 @@ function P.computeWaypoint(audit)
 end
 
 function P.stepWaypoint(i, audit)
-	local rec, step = P.record(i), P.guide.steps[i]
+	return P.actionWaypoint(P.record(i), P.guide.steps[i], i, audit)
+end
+
+function P.actionWaypoint(rec, step, i, audit)
 	if audit then
 		audit.step, audit.stepIndex, audit.stepState = rec.key, i, rec.state
 		audit.travel = step.connector == true or nil
@@ -101,13 +112,13 @@ function P.stepWaypoint(i, audit)
 		if gs and not gs.done and not gs.inapplicable and not gs.optional and not gs.passive then
 			local task = goal.t == "complete" or (goal.t == "turnin" and (gs.objective or gs.questWideLabel))
 			local search = searchGoal(goal, gs)
-			local authored = placed(goal) and not (task and goal.t == "turnin")
+			local authored = placed(goal) and not gs.liveOnly and not (task and goal.t == "turnin")
 			local phase, localMap, trip
 			if task or goal.t == "turnin" then phase, localMap, trip = P.travelPhase(step) end
 			local departure = phase == "departure" and trip
 			if audit then
 				audit.questId, audit.action, audit.goalIndex, audit.objectiveIndex =
-					goal.quest, task and "complete" or goal.t, gi, goal.oi
+					goal.quest, task and "complete" or goal.t, gi, gs.objectiveIndex or goal.oi
 				audit.phase, audit.phaseMap = phase, localMap
 				if phase or goal.t == "goto" or goal.escort then audit.travel = true end
 				if placed(goal) then
@@ -143,6 +154,9 @@ function P.stepWaypoint(i, audit)
 				if not authored or gs.multiple or (map and map ~= goal.map) then
 					if audit then audit.lookupMap = map end
 					local point = ns.Compat.NextQuestWaypoint(goal.quest, map, audit)
+					if not point and goal.t == "turnin" and not task and not departure then
+						point = ns.Compat.QuestMapPin(goal.quest, map, audit)
+					end
 					if audit and point then
 						audit.liveMap, audit.liveX, audit.liveY = point.map, point.x, point.y
 						if phase and point.map ~= localMap then audit.liveReason = "phase-map" end
@@ -252,7 +266,7 @@ function Engine.InArea() return false end
 function Engine.SpotsExact(goal)
 	if type(goal) ~= "table" or type(goal.spots) ~= "table" or #goal.spots == 0 then return false end
 	for _, s in ipairs(goal.spots) do
-		if (s.r or 0) ~= 0 then return false end
+		if s.r ~= 0 then return false end
 	end
 	return true
 end
@@ -267,6 +281,10 @@ end
 function Engine.CycleSpot(stepIndex, goalIndex, index)
 	local step = P.guide and P.guide.steps[stepIndex]
 	local goal = step and step.goals and step.goals[goalIndex]
+	if stepIndex == nil then
+		local _, _, nearby = Engine.GetNearbyFocus()
+		if nearby and nearby.goal == goalIndex then goal = nearby.spotGoal end
+	end
 	if not (goal and type(goal.spots) == "table" and #goal.spots > 1) then return nil end
 	local current = P.spotPick[goal] or goal.spots[1]
 	P.spotSeen[current] = now()

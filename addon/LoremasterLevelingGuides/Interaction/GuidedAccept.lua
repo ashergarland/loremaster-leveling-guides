@@ -4,7 +4,11 @@ local acceptSetting, turnInSetting, overrideSetting = "quest.autoAccept", "quest
 ns.RegisterDefaults("quest", { autoAccept = true, autoTurnIn = true, manualOverride = "Shift" })
 local modifiers = { Shift = "IsShiftKeyDown", Alt = "IsAltKeyDown", Ctrl = "IsControlKeyDown" }
 
-local visit, serial, visitNumber
+-- Transport triggered by acceptance is a quest script, not a breadcrumb
+-- or a change of map. Leave the raptor manual until its trigger is known.
+local manualTransport = { [25267] = true }
+
+local visit, serial, visitNumber, page, submitting
 -- Server confirmations can arrive after the dialog closes and its visit is dropped.
 local awaiting, handIn = { offer = {}, reward = {} }, nil
 local HAND_IN_WINDOW, RETRY_LIMIT = 5, 6
@@ -25,8 +29,8 @@ local function overrideState()
 	ns.Debug("Unrecognized quest manual override setting; leaving the dialog manual.")
 end
 
-local function count(name)
-	local ok, value = Api.Call(name)
+local function count(name, ...)
+	local ok, value = Api.Call(name, ...)
 	if ok then return Read.integer(value, 0) end
 end
 
@@ -69,16 +73,20 @@ local function dialogSource(allowGossip)
 	if not guid or guid == live then return live, liveId, liveSource end
 end
 
-local function canAccept()
+local function canAccept(alreadyActive)
+	if ns.Get(acceptSetting) ~= true then return false end
+	if alreadyActive then return true end
 	local ok, _, total = Api.Call("C_QuestLog.GetNumQuestLogEntries")
 	local found, capacity = Api.Call("C_QuestLog.GetMaxNumQuestsCanAccept")
 	total, capacity = ok and Read.integer(total, 0), found and Read.integer(capacity, 1)
-	return ns.Get(acceptSetting) == true and total and capacity and total < capacity and Api.Has("AcceptQuest")
+	return total and capacity and total < capacity and Api.Has("AcceptQuest")
 end
 
 local function guideContext()
 	local guide = E.GetGuide()
-	if guide then return guide, E.GetRunId() end
+	-- A bounded starter view is rebuilt as personal branch evidence arrives.
+	-- The chapter and run stay the same; eligibility is checked on the new view.
+	if guide then return guide.starterOpening and guide.id or guide, E.GetRunId() end
 	local co = ns.Coordinator
 	if co and co.RidePickup and co.RidePickup() then
 		local approach = E.GetStarter()
@@ -86,7 +94,13 @@ local function guideContext()
 	end
 end
 
-local function interactionContext(kind, expected)
+local function guideWanted()
+	local ui = ns.UI
+	local gf = ui and ui.GuideFrame
+	return gf and gf.ShouldShow and gf.ShouldShow() and ui.IsShown and ui.IsShown()
+end
+
+local function interactionContext(kind, expected, scheduling)
 	local guid, id, source
 	if kind == "QuestGiver" then guid, id, source = dialogSource(fromGossip())
 	else guid, id, source = npc(kind) end
@@ -106,7 +120,7 @@ local function interactionContext(kind, expected)
 	if not visit.manual then
 		if visit.guide ~= guide or visit.run ~= run or visit.mode ~= mode then
 			visit.manual = "guide-changed"
-		elseif not ns.UI or not ns.UI.IsGuideVisible or not ns.UI.IsGuideVisible() then
+		elseif not guideWanted() or not ns.UI.IsGuideVisible or (not scheduling and not ns.UI.IsGuideVisible()) then
 			visit.manual = "guide-hidden"
 		else
 			local held = overrideState()
@@ -119,11 +133,11 @@ local function interactionContext(kind, expected)
 	return visit
 end
 
-local function acceptContext(kind, expected)
+local function acceptContext(kind, expected, alreadyActive)
 	local v, reason = interactionContext(kind, expected)
 	if not v then return nil, reason end
 	if v.turnIn then return end
-	if not canAccept() then v.skipAccept = true end
+	if not canAccept(alreadyActive) then v.skipAccept = true end
 	if not v.skipAccept then return v end
 end
 
@@ -179,7 +193,18 @@ local function trace(phase, id, result, choices, reason, menuVisit)
 		local _
 		_, giver, source = dialogSource(fromGossip())
 	end
-	ns.Fire(ns.MSG.QUEST_DIALOG, phase, id, source or "unknown", giver, result, choices, reason)
+	if result == "manual-context" and reason == "guide-hidden" and visit and not visit.hideReported
+		and ns.PlaytestRecording and ns.PlaytestRecording() then
+		visit.hideReported = true
+		local ui = ns.UI
+		local why = not guideWanted() and "guide-not-shown"
+			or ui.IsGuideVisible and ui.IsGuideVisible() and "guide-hide-latched" or "guide-parent-hidden"
+		ns.Fire(ns.MSG.PLAYTEST_DIAGNOSTIC, "interaction", {
+			action = phase, questId = id, reason = why, visit = visit.number, giverId = giver,
+		})
+	end
+	ns.Fire(ns.MSG.QUEST_DIALOG, phase, id, source or "unknown", giver, result, choices, reason,
+		page and page.evidence)
 end
 
 local function audit(v, action, id, reason, related)
@@ -234,12 +259,15 @@ local function act(v, call, phase, id, ...)
 	trace(phase, id, "attempted", phase == "reward" and (...) or nil, nil, list)
 	audit(v, phase, id, "attempted")
 	local pending = awaiting[phase]
+	if phase == "offer" and v.pickedUp[id] then pending = nil end
 	if pending then
 		pending[id] = v
 		ns.After(10, function() if pending[id] == v then pending[id] = nil end end)
 		if phase == "reward" then rememberHandIn(v, id) end
 	end
+	submitting = call
 	local ok = Api.Call(call, ...)
+	submitting = nil
 	if ok and ns.PlaytestRecording and ns.PlaytestRecording() and pending then
 		ns.After(3, function()
 			if not (v.pickedUp[id] or v.handedIn[id]) then audit(v, phase, id, "confirmation-not-observed") end
@@ -259,7 +287,7 @@ local function canTurnIn(v)
 end
 
 local function detailSafe(id)
-	for _, name in ipairs({ "QuestFlagsPVP", "QuestGetAutoAccept", "QuestIsFromAdventureMap", "QuestIsFromAreaTrigger" }) do
+	for _, name in ipairs({ "QuestFlagsPVP", "QuestIsFromAdventureMap", "QuestIsFromAreaTrigger" }) do
 		if flag(name) ~= false then return false end
 	end
 	if flag("C_QuestLog.IsRepeatableQuest", id) ~= false then return false end
@@ -271,15 +299,174 @@ local function shownQuest()
 	if ok then return Read.integer(quest, 1) end
 end
 
-local function panelVisible(name)
-	local frame = rawget(_G, name)
-	if not frame then return false end
+local function visibleFrame(frame)
+	if Api.IsSecret(frame) or not frame then return false end
 	local ok, visible = pcall(function() return frame:IsVisible() end)
 	return ok and Read.boolean(visible) == true
 end
 
+-- DaylightUI 3.5 parks Blizzard's panels. Its visible page is evidence of
+-- presentation only; the live giver, quest and actions still come from WoW.
+local pages = {
+	GossipFrame = "gossip", QuestFrameGreetingPanel = "greeting",
+	QuestFrameDetailPanel = "detail", QuestFrameProgressPanel = "progress", QuestFrameRewardPanel = "reward",
+}
+
+local function field(t, key)
+	if Api.IsSecret(t) or type(t) ~= "table" then return end
+	local value = rawget(t, key)
+	if not Api.IsSecret(value) then return value end
+end
+
+local function daylightPage(ui, mode, id)
+	local window = field(field(ui, "Npc"), "Window")
+	local state = field(window, "state")
+	local kind = mode == "gossip" and "gossip" or "quest"
+	if field(field(state, "closed"), kind) ~= false then return false end
+	local want = field(state, "want")
+	if want then return false, field(want, "mode") == mode end
+	local page, data = field(window, "open"), field(state, "data")
+	if field(state, "mode") ~= mode or field(state, "sample") ~= false or field(state, "sentUntil") ~= 0
+		or field(state, "confirm") ~= false or not page or not data
+		or (page ~= field(window, "frame") and page ~= field(window, "scene")) or not visibleFrame(page) then return false end
+	if kind == "gossip" or mode == "greeting" then return true end
+	if not id or field(data, "mode") ~= mode or field(data, "questID") ~= id then return false end
+	if mode == "detail" then return field(data, "auto") == flag("QuestGetAutoAccept") end
+	if mode == "progress" then return field(data, "completable") == true end
+	local ok, pending = Api.Call("DaylightUI.Npc.Window.RewardsPending")
+	if not ok or Read.boolean(pending) ~= false then return false, ok and Read.boolean(pending) == true end
+	local choices = field(data, "choices")
+	return type(choices) == "table" and #choices == count("GetNumQuestChoices")
+end
+
+local answers = {
+	detail = { "AcceptQuest", "AcknowledgeAutoAcceptQuest" },
+	progress = { "CompleteQuest" }, reward = { "GetQuestReward" },
+	greeting = { "SelectAvailableQuest", "SelectActiveQuest" },
+	gossip = { "C_GossipInfo.SelectAvailableQuest", "C_GossipInfo.SelectActiveQuest" },
+}
+local watched = {}
+local function watchAnswer(method, mode)
+	if watched[method] or not Api.Has(method) then return end
+	local name = method:match("^C_GossipInfo%.(.+)$")
+	watched[method] = ns.Hook(name and C_GossipInfo or nil, name or method, function()
+		if submitting == method or not page or page.mode ~= mode or page.cancelled then return end
+		page.cancelled, serial = true, nil
+		if visit then visit.retry, visit.pendingOffer, visit.follow = nil, nil, nil end
+		trace(mode == "detail" and "offer" or mode, page.id, "manual-context", nil, "answered-elsewhere")
+	end)
+end
+
+-- A page is a WoW event, not a frame. A new event invalidates the old
+-- callback even when the new interaction is not eligible for automation.
+local function opened(mode)
+	for _, method in ipairs(answers[mode]) do watchAnswer(method, mode) end
+	local id
+	if mode ~= "gossip" and mode ~= "greeting" then id = shownQuest() end
+	local guid
+	if mode == "gossip" then guid = npc("Gossip")
+	elseif mode == "greeting" then guid = npc("QuestGiver")
+	else guid = dialogSource(fromGossip()) end
+	if page and page.mode == mode and page.guid == guid and page.id == id then return end
+	serial = nil
+	page = { mode = mode, guid = guid, id = id, checks = 0, started = GetTime() }
+end
+
+local function panelReady(name, id)
+	local mode = pages[name]
+	if page and page.cancelled then return false, false, "dialog-changed" end
+	local ui = rawget(_G, "DaylightUI")
+	local evidence
+	if field(ui, "npcOwnWindow") == true then
+		local ready, pending = daylightPage(ui, mode, id)
+		if not ready then return false, pending, pending and (mode == "reward" and "reward-loading" or "page-loading") or "ui-conflict" end
+		evidence = "daylight"
+	elseif visibleFrame(rawget(_G, name)) then
+		evidence = "blizzard"
+	else
+		if not page or not page.guid or page.mode ~= mode or page.id ~= id then
+			return false, false, "panel-hidden"
+		end
+		if mode == "gossip" or mode == "greeting" then
+			if npc(mode == "gossip" and "Gossip" or "QuestGiver") ~= page.guid then
+				return false, false, "source-unavailable"
+			end
+		else
+			-- Neither a retained quest ID nor an unrelated target proves a live page.
+			local guid, _, source = unitSource("questnpc")
+			if not id or shownQuest() ~= id or guid ~= page.guid or dialogSource(fromGossip()) ~= guid then
+				return false, false, "panel-hidden"
+			end
+			if source == "object" and flag("HaveQuestData", id) ~= true then
+				return false, false, "panel-hidden"
+			end
+		end
+		evidence = "live"
+	end
+	if mode == "reward" then
+		-- On first load the page can report zero before choice data arrives.
+		local choices = count("GetNumQuestChoices")
+		if choices and choices <= 1 and (evidence == "live" or Api.Has("GetNumQuestLogChoices")) then
+			if flag("HaveQuestData", id) ~= true or count("GetNumQuestLogChoices", id, true) ~= choices then
+				return false, true, "reward-loading"
+			end
+		end
+	end
+	return true, false, evidence
+end
+
+-- Loading can outlast the first few frames. Share the budget across duplicate
+-- events; a close, a different page or a competing answer cancels the work.
+local delays = { 0.1, 0.2, 0.4, 0.8, 1.5, 2.1 }
+local function deferPanel(v, panel, id, work)
+	local current, token = page, nil
+	if not current or current.cancelled then return end
+	local function check()
+		if token ~= serial or visit ~= v or page ~= current or current.cancelled then return end
+		local ready, pending, why = panelReady(panel, id)
+		if current.mode == pages[panel] then
+			if ready then current.evidence = why
+			elseif why == "ui-conflict" or why == "page-loading" then current.evidence = "daylight"
+			elseif why == "reward-loading" then current.evidence = "loading" end
+		end
+		if pending and (not id or shownQuest() == id)
+			and interactionContext(panel == "GossipFrame" and "Gossip" or "QuestGiver", v) == v then
+			local delay = delays[current.checks + 1]
+			local remaining = 5.2 - (GetTime() - current.started)
+			if delay and remaining > 0 then
+				current.checks = current.checks + 1
+				if why == "reward-loading" and not current.requested and id and Api.Has("C_QuestLog.RequestLoadQuestByID") then
+					current.requested = true
+					Api.Call("C_QuestLog.RequestLoadQuestByID", id)
+				end
+				ns.After(math.min(delay, remaining), check)
+				return
+			end
+			current.cancelled = true
+			trace(current.mode == "detail" and "offer" or current.mode, id, "manual-context", nil,
+				why == "reward-loading" and "reward-timeout" or "page-timeout")
+			return
+		end
+		work()
+	end
+	defer(check)
+	token = serial
+end
+
+-- Navigation reads only the current, visible NPC list. This does not
+-- select a row or depend on the player's automation setting.
+function ns.VisibleQuestOffers()
+	if panelReady("GossipFrame") then
+		local _, id = npc("Gossip")
+		if id then return id, gossipRows(false) end
+	elseif panelReady("QuestFrameGreetingPanel") then
+		local _, id = npc("QuestGiver")
+		if id then return id, greetingRows(false) end
+	end
+end
+
 local function menu(kind, expected)
-	local v = interactionContext(kind, expected)
+	local v = interactionContext(kind, expected, true)
 	if not v then return end
 	v.retry = nil
 	if not expected then v.menu, v.retryKey = kind, nil end
@@ -288,9 +475,9 @@ local function menu(kind, expected)
 	local rows = isGossip and gossipRows or greetingRows
 	local prefix = isGossip and "C_GossipInfo." or ""
 	local panel = isGossip and "GossipFrame" or "QuestFrameGreetingPanel"
-	defer(function()
+	deferPanel(v, panel, nil, function()
 		if interactionContext(kind, v) ~= v or v.menu ~= kind or v.accepting or (v.turnIn and v.turnIn.claimed)
-			or not panelVisible(panel) then return end
+			or not panelReady(panel) then return end
 		if not expected and v.turnIn then
 			v.selectedHandIns[v.turnIn.id] = true
 			v.turnIn, v.follow = nil, nil
@@ -301,7 +488,7 @@ local function menu(kind, expected)
 		if canTurnIn(v) and Api.Has(prefix .. "SelectActiveQuest") then
 			local ids = rows(true)
 			listed = ids ~= nil and next(ids) ~= nil
-			for _, id in ipairs(listed and E.GetTurnInCandidates(v.id, v.source) or {}) do
+			for _, id in ipairs(listed and E.GetTurnInCandidates(v.id, v.source, ids) or {}) do
 				if ids[id] and not (v.handedIn[id] or v.selectedHandIns[id]) then
 					v.selected, v.selectingTurnIn = id, true
 					v.selectedHandIns[id] = true
@@ -313,8 +500,8 @@ local function menu(kind, expected)
 		if acceptContext(kind, v) == v and Api.Has(prefix .. "SelectAvailableQuest") then
 			local ids = rows(false)
 			listed = listed or (ids ~= nil and next(ids) ~= nil)
-			for _, id in ipairs(ids and E.GetAcceptCandidates(v.id, v.source) or {}) do
-				if ids[id] and not v.pickedUp[id] then
+			for _, id in ipairs(ids and E.GetAcceptCandidates(v.id, v.source, ids) or {}) do
+				if ids[id] and not v.pickedUp[id] and not manualTransport[id] then
 					v.selected = id
 					act(v, prefix .. "SelectAvailableQuest", "offer-list", id, ids[id])
 					return
@@ -322,7 +509,7 @@ local function menu(kind, expected)
 			end
 		end
 		if listed then
-			awaitQuestState(v, "menu", nil, function() return v.menu == kind and panelVisible(panel) end,
+			awaitQuestState(v, "menu", nil, function() return v.menu == kind and panelReady(panel) end,
 				function() menu(kind, v) end)
 		end
 	end)
@@ -337,7 +524,7 @@ local function detail(_, startItem, expected)
 		return
 	end
 	if not expected then trace("offer", id, "opened") end
-	local v, reason = interactionContext("QuestGiver", expected)
+	local v, reason = interactionContext("QuestGiver", expected, true)
 	if not v then trace("offer", id, "manual-context", nil, reason) return end
 	v.retry = nil
 	if not expected then v.retryKey = nil end
@@ -353,37 +540,61 @@ local function detail(_, startItem, expected)
 	local function checkOffer()
 		if v.changingGuide then return end
 		v.pendingOffer = nil
-		local live, guard = acceptContext("QuestGiver", v)
-		if not live or v.accepting or not panelVisible("QuestFrameDetailPanel") or not id or shownQuest() ~= id then
+		local ready, _, why = panelReady("QuestFrameDetailPanel", id)
+		if not ready or not id or shownQuest() ~= id then
+			-- A hidden parent can mask both the detail and the guide.
+			local _, guard = interactionContext("QuestGiver", v)
+			trace("offer", id, "manual-context", nil, guard or (shownQuest() == id and why or "dialog-changed"))
+			return
+		end
+		local auto = flag("QuestGetAutoAccept")
+		local alreadyActive = auto and E.CanAcknowledgeOffer(id, v.id, v.source)
+		local live, guard = acceptContext("QuestGiver", v, alreadyActive)
+		if not live or v.accepting then
 			trace("offer", id, "manual-context", nil, guard)
 			return
 		end
-		if v.pickedUp[id] or v.selectingTurnIn or (v.selected and v.selected ~= id) or not detailSafe(id) then
+		if manualTransport[id] then
+			audit(v, "offer", id, "manual-transport")
+			trace("offer", id, "manual-context", nil, "dialog-unsafe")
+			return
+		end
+		if v.pickedUp[id] and auto then return end
+		if v.pickedUp[id] or v.selectingTurnIn or (v.selected and v.selected ~= id) or not detailSafe(id)
+			or auto == nil or auto and (v.source ~= "npc" or not Api.Has("AcknowledgeAutoAcceptQuest")) then
 			v.manual = "dialog-unsafe"
 			trace("offer", id, "unsafe")
 			return
 		end
-		local candidates, current, scope = E.GetAcceptCandidates(v.id, v.source)
+		if alreadyActive then
+			local token = serial
+			v.selected, v.pickedUp[id] = nil, true
+			act(v, "AcknowledgeAutoAcceptQuest", "offer", id)
+			-- Credit already arrived. Recheck a surviving menu, not a newer panel.
+			if v.menu and not v.manual and serial == token then menu(v.menu, v) end
+			return
+		end
+		local candidates, current, scope = E.GetAcceptCandidates(v.id, v.source, { [id] = true })
 		for i, candidate in ipairs(candidates) do
 			if candidate == id then
 				if current and i > current then audit(v, "offer", id, scope, recentHandIn(v)) end
 				v.selected, v.accepting = nil, id
-				act(v, "AcceptQuest", "offer", id)
+				act(v, auto and "AcknowledgeAutoAcceptQuest" or "AcceptQuest", "offer", id)
 				return
 			end
 		end
 		awaitQuestState(v, "offer", id,
-			function() return shownQuest() == id and panelVisible("QuestFrameDetailPanel") end,
+			function() return shownQuest() == id and panelReady("QuestFrameDetailPanel", id) end,
 			function() detail(nil, startItem, v) end)
 		audit(v, "offer", id, "guide-mismatch", recentHandIn(v))
 		trace("offer", id, "guide-mismatch")
 	end
-	defer(checkOffer)
+	deferPanel(v, "QuestFrameDetailPanel", id, checkOffer)
 	v.pendingOffer = { token = serial, check = checkOffer }
 end
 
-local function turnInContext(expected)
-	local v, reason = interactionContext("QuestGiver", expected)
+local function turnInContext(expected, scheduling)
+	local v, reason = interactionContext("QuestGiver", expected, scheduling)
 	if not v then return nil, reason end
 	if (v.selected and not v.selectingTurnIn) or v.accepting then return nil, "accept-in-flight" end
 	if not canTurnIn(v) then return nil, "turn-in-disabled" end
@@ -393,7 +604,7 @@ end
 local function turnIn(reward, expected)
 	local phase = reward and "reward" or "progress"
 	local panel = reward and "QuestFrameRewardPanel" or "QuestFrameProgressPanel"
-	local v, reason = turnInContext(expected)
+	local v, reason = turnInContext(expected, true)
 	local id = shownQuest()
 	if not expected then trace(phase, id, "opened") end
 	if not v and reason == "accept-in-flight" and visit and visit.accepting and id then
@@ -420,18 +631,19 @@ local function turnIn(reward, expected)
 		v.turnIn = attempt
 	end
 	if reward then attempt.rewardSeen = true end
-	defer(function()
+	deferPanel(v, panel, id, function()
 		local live, guard = turnInContext(v)
 		if not live then trace(phase, id, "manual-context", nil, guard) return end
 		if v.turnIn ~= attempt or shownQuest() ~= id then
 			trace(phase, id, "manual-context", nil, "dialog-changed")
 			return
 		end
-		if not panelVisible(panel) then trace(phase, id, "manual-context", nil, "panel-hidden") return end
-		if not E.CanAutoTurnIn(id, v.id, v.source) then
+		local ready, _, why = panelReady(panel, id)
+		if not ready then trace(phase, id, "manual-context", nil, why) return end
+		if not E.CanAutoTurnIn(id, v.id, v.source, { [id] = true }) then
 			-- Personal quest state can still be settling after another hand-in.
 			awaitQuestState(v, phase, id,
-				function() return shownQuest() == id and panelVisible(panel) end,
+				function() return shownQuest() == id and panelReady(panel, id) end,
 				function() turnIn(reward, v) end)
 			trace(phase, id, "guide-mismatch")
 			return
@@ -462,27 +674,29 @@ local function turnIn(reward, expected)
 	end)
 end
 
-local function reset() visit, serial = nil, nil end
-local function closed()
+local function reset() visit, serial, page = nil, nil, nil end
+local function closed(gossip)
 	local v = visit
+	if page and (page.mode == "gossip") == gossip then
+		serial, page = nil, nil
+		if v then v.retry, v.pendingOffer, v.follow = nil, nil, nil end
+	end
 	if not v then return end
 	-- The client can emit a close while switching between gossip and detail.
 	-- Drop the visit only if neither interaction survived that transition.
 	Api.Call("C_Timer.After", 0, ns.Safe(function()
-		local dialog = v.source == "object" and dialogSource() == v.guid
-			and (panelVisible("QuestFrameDetailPanel") or panelVisible("QuestFrameProgressPanel")
-				or panelVisible("QuestFrameRewardPanel") or panelVisible("QuestFrameGreetingPanel"))
+		local dialog = v.source == "object" and page and page.guid == v.guid and dialogSource() == v.guid
 		if visit == v and not dialog and npc("Gossip") ~= v.guid and npc("QuestGiver") ~= v.guid then reset() end
 	end))
 end
 
-ns.RegisterEvent("GOSSIP_SHOW", function() menu("Gossip") end)
-ns.RegisterEvent("GOSSIP_CLOSED", closed)
-ns.RegisterEvent("QUEST_GREETING", function() menu("QuestGiver") end)
-ns.RegisterEvent("QUEST_DETAIL", detail)
-ns.RegisterEvent("QUEST_FINISHED", closed)
-ns.RegisterEvent("QUEST_PROGRESS", function() turnIn(false) end)
-ns.RegisterEvent("QUEST_COMPLETE", function() turnIn(true) end)
+ns.RegisterEvent("GOSSIP_SHOW", function() opened("gossip"); menu("Gossip") end)
+ns.RegisterEvent("GOSSIP_CLOSED", function() closed(true) end)
+ns.RegisterEvent("QUEST_GREETING", function() opened("greeting"); menu("QuestGiver") end)
+ns.RegisterEvent("QUEST_DETAIL", function(...) opened("detail"); detail(...) end)
+ns.RegisterEvent("QUEST_FINISHED", function() closed(false) end)
+ns.RegisterEvent("QUEST_PROGRESS", function() opened("progress"); turnIn(false) end)
+ns.RegisterEvent("QUEST_COMPLETE", function() opened("reward"); turnIn(true) end)
 ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
 	reset()
 	handIn, awaiting = nil, { offer = {}, reward = {} }
@@ -491,7 +705,7 @@ ns.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
 	local enums = rawget(_G, "Enum")
 	local types = enums and enums.PlayerInteractionType
 	if not types or Api.IsSecret(kind) then return end
-	if kind == types.QuestGiver or kind == types.Gossip then closed() end
+	if kind == types.QuestGiver or kind == types.Gossip then closed(kind == types.Gossip) end
 end)
 local function continueVisit(v)
 	local follow = v.follow
@@ -585,9 +799,16 @@ ns.On(ns.MSG.GUIDE_CHANGED, function(current, previous)
 		end
 	end)
 end)
-ns.On(ns.MSG.GUIDE_PANEL_HIDDEN, function() if visit and not visit.manual then visit.manual = "guide-hidden" end end)
+-- A parent can blink during a panel swap. If the guide itself stayed shown,
+-- let the existing next-frame action check require actual visibility.
+local function pauseVisit()
+	if visit and not visit.manual then visit.manual = "guide-hidden" end
+end
+ns.On(ns.MSG.GUIDE_PANEL_HIDDEN, function() if not guideWanted() then pauseVisit() end end)
+ns.On(ns.MSG.HIDDEN_CHANGED, function(hidden) if hidden then pauseVisit() end end)
 ns.On(ns.MSG.SETTING_CHANGED, function(key)
 	if not visit then return end
+	if key == "ui.shown" and ns.Get(key) == false then pauseVisit() end
 	if key == acceptSetting and ns.Get(acceptSetting) ~= true then visit.skipAccept = true end
 	if key == turnInSetting and ns.Get(turnInSetting) ~= true then visit.skipTurnIn = true end
 end)

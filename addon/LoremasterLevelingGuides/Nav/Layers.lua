@@ -81,8 +81,7 @@ end
 -- Every other spot of the target's spawn places, so the player sees where
 -- else it may be and can pick where to look next; the other places it spawns
 -- (`alt`) are marked fainter.
-local function updateSpots(world)
-	local target = Nav.GetTarget()
+local function updateSpots(world, target, exact)
 	local spots = target and target.spots
 	if not (type(spots) == "table" and world) or ns.Get("nav.spawnSpots") == false then
 		Pins.ClearLayer(SPOTS)
@@ -91,11 +90,11 @@ local function updateSpots(world)
 	local pins, n, label = {}, #spots, target.label
 	local r, g, b = Nav.RGB("arrow")
 	for i, s in ipairs(spots) do
-		if i ~= target.spot then
+		if i ~= target.spot and not (exact and s.x == target.x and s.y == target.y) then
 			local alt = s.alt
 			pins[#pins + 1] = {
 				map = target.map, x = s.x, y = s.y, color = { r, g, b, alt and 0.5 or 0.8 },
-				icon = "map:pin-small", medal = false, size = alt and 7 or 9, priority = alt and 15 or 20,
+				icon = "map:pin-small", medal = false, size = alt and 7 or exact and 12 or 9, priority = alt and 15 or 20,
 				tooltip = function(tip)
 					tip:SetText(label or "")
 					tip:AddLine(format(L["Spot %d of %d"], i, n), 0.7, 0.7, 0.7)
@@ -147,9 +146,8 @@ local function regionsOf(map, spots)
 end
 Layers.Regions = regionsOf
 
-local function updateAreas(world, minimap)
-	local target = Nav.GetTarget()
-	local regions = target and (world or minimap) and target.spots and regionsOf(target.map, target.spots)
+local function updateAreas(world, minimap, target, exact)
+	local regions = target and not exact and (world or minimap) and target.spots and regionsOf(target.map, target.spots)
 	if not regions or #regions == 0 then
 		Pins.ClearLayer(AREAS)
 		return
@@ -202,9 +200,11 @@ end
 function Layers.Update()
 	Pins.ClearLayer(highlightLayer)
 	local world, minimap = surfaces()
+	local target, engine = Nav.GetTarget(), ns.Engine
+	local exact = target and engine and engine.SpotsExact and engine.SpotsExact(target)
 	updateTarget(world, minimap)
-	updateSpots(world)
-	updateAreas(world, minimap)
+	updateSpots(world, target, exact)
+	updateAreas(world, minimap, target, exact)
 	updateTrail(world, minimap)
 end
 

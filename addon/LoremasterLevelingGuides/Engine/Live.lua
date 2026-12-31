@@ -221,6 +221,10 @@ local THORVAL = {
 function Engine.ApproachEnabled(step)
 	if not step.connector then return true end
 	local pickup = step.goals[1]
+	-- Coach accepts either Fourth and Goal. Don't ask for the vehicle
+	-- version again, or pretend it was turned in, after the other reward.
+	if pickup and pickup.quest == 24503 and pickup.map == 194 and QS.IsOnQuest(24503) == false
+		and QS.IsCompleted(28414) == true and QS.IsOnQuest(28414) == false then return false end
 	local guards = step.when
 	if not guards and pickup and pickup.quest == 12849 and pickup.map == 124 then guards = THORVAL end
 	if not guards or #guards ~= 3 then return true end

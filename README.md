@@ -6,11 +6,11 @@ Loremaster Leveling Guides is a free questing addon for World of Warcraft Retail
 
 ![Cataclysm, Pandaria and Northrend side by side](https://media.forgecdn.net/attachments/2518/99/alt-adventures-png.png)
 
-**[CurseForge project](https://www.curseforge.com/wow/addons/loremaster-leveling-guides)** · **[Framework source releases](https://github.com/ashergarland/loremaster-leveling-guides/releases)**
+**[CurseForge project](https://www.curseforge.com/wow/addons/loremaster-leveling-guides)** · **[Download the latest release](https://github.com/ashergarland/loremaster-leveling-guides/releases/latest)**
 
 ## For players
 
-The CurseForge package includes both **Loremaster Leveling Guides** and **Loremaster Leveling Guides: Official Guides**. GitHub contains the framework only. Downloading this repository will not install the quest library.
+Install from CurseForge, or download `LoremasterLevelingGuides-<version>.zip` from the [latest release](https://github.com/ashergarland/loremaster-leveling-guides/releases/latest) and extract both folders into `World of Warcraft\_retail_\Interface\AddOns`. The package includes **Loremaster Leveling Guides** and **Loremaster Leveling Guides: Official Guides**. This repository contains only the framework source. Cloning it will not install the quest library.
 
 Once both addons are enabled, type `/llg browse` to choose an expansion, achievement or chapter. Use `/llg settings` to customize the guide window, navigation and quest interactions.
 

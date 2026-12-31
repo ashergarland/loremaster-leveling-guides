@@ -1205,7 +1205,11 @@ local function build()
 		end
 		Browser.Refresh()
 	end)
-	f:SetScript("OnHide", function() box:ClearFocus() rememberWelcome() end)
+	f:SetScript("OnHide", function(self)
+		box:ClearFocus()
+		-- A cinematic can hide UIParent without the player closing the picker.
+		if not self:IsShown() then rememberWelcome() end
+	end)
 	if ns.Theme and ns.Theme.Repaint then ns.Theme.Repaint(function() Browser.Refresh() end) end
 	f:Hide()
 	return f
@@ -1269,6 +1273,9 @@ if ns.On and ns.MSG then
 		local current = co.Current()
 		if progress.journeyWelcomeSeen or current.guideId or current.routeId or current.journey or current.storyTitle
 			or (progress.engine and progress.engine.guide) then welcomePending = nil return end
+		if ns.UIParent and not ns.UIParent:IsVisible() then return end
+		local ok, playing = ns.Api.Call("InCinematic")
+		if ok and (ns.Api.IsSecret(playing) or playing) then return end
 		local starter = c.FreshStarter()
 		if not starter or #co.StoryChoices() == 0 then return end
 		welcomePending = nil
@@ -1288,11 +1295,20 @@ if ns.On and ns.MSG then
 	ns.On(ns.MSG.GUIDE_CHANGED, schedule, Browser)
 	ns.On(ns.MSG.STEP_CHANGED, schedule, Browser)
 	ns.On(ns.MSG.GUIDE_FINISHED, schedule, Browser)
+	local function retryWelcome()
+		if welcomePending then schedule() end
+	end
 	ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
 		if ns.Api.IsSecret(initial) or ns.Api.IsSecret(reload) then return end
-		welcomePending = initial == true and reload == false
-		if welcomePending then schedule() end
+		-- A second world entry during the intro can finish a login, never start one.
+		if reload == true then welcomePending = nil
+		elseif initial == true and reload == false then welcomePending = true end
+		retryWelcome()
 	end, Browser)
+	ns.RegisterEvent("CINEMATIC_STOP", retryWelcome, Browser)
+	ns.RegisterEvent("LOADING_SCREEN_DISABLED", retryWelcome, Browser)
+	ns.RegisterEvent("PLAYER_CONTROL_GAINED", retryWelcome, Browser)
+	if ns.UIParent then ns.UIParent:HookScript("OnShow", retryWelcome) end
 	ns.RegisterEvent("PLAYER_REGEN_ENABLED", schedule, Browser)
 	local function refreshCredit()
 		if Browser.IsShown() then schedule() end

@@ -56,6 +56,7 @@ local K = Coordinator.CONSTANTS
 local sessionState = { optionalGroups = {}, routeOptional = {} }
 local sessionMode
 local liveStatus -- never persist client text, points or a synthetic Engine guide
+local nearbyScope
 local handled = {} -- "guideId#runId" handled this session (Engine run counters may reset on reload)
 
 ------------------------------------------------------------------------------
@@ -326,7 +327,7 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 		local level = c.Player().level
 		if not level or level < K.STORY_LEVEL then return blocked("Reach level 30 to start the five zones") end
 	end
-	local list, work = {}, {}
+	local list, work, nearbyRefs = {}, {}, {}
 	local capital = fromCapital(route)
 	local resume = route and route.faction and routeId == "route:chromie-" .. route.faction:lower() .. "-resume"
 	local option = c.CONSTANTS.CHROMIE_OPTION_IDS.cataclysm
@@ -362,10 +363,13 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 			local passed = not alternate and entered and n <= campaign.tripIndex or pastApproach and ref.guide == approach
 				or pastPort and ref.guide == port
 				or selectedTimeline and ref.guide == campaign.chromie
-			if not passed and (not ref.optionalGroup or routeGroupEnabled(routeId, ref.optionalGroup)) then
-				if not ref.guide or work[ref.guide] then return blocked(K.TEXT.noGuide) end
-				list[#list + 1] = ref.guide
-				work[ref.guide] = true
+			if not passed then
+				nearbyRefs[#nearbyRefs + 1] = ref
+				if not ref.optionalGroup or routeGroupEnabled(routeId, ref.optionalGroup) then
+					if not ref.guide or work[ref.guide] then return blocked(K.TEXT.noGuide) end
+					list[#list + 1] = ref.guide
+					work[ref.guide] = true
+				end
 			end
 		end
 		if target and not work[target] then return blocked(K.TEXT.noGuide) end
@@ -449,7 +453,25 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 		end
 	end
 	if not pick.guideId then pick.reason = pick.blockers[1].reasons[1] or K.TEXT.noPick end
+	if route and not target and pick.guideId then
+		pick.nearby = { guideId = pick.guideId, mode = mode, refs = nearbyRefs,
+			route = route, expansion = campaign and campaign.expansion, alternate = alternate, skipped = skipped }
+	end
 	return pick
+end
+
+function Coordinator.NearbyScope(guideId, mode)
+	local scope = nearbyScope
+	if scope and scope.guideId == guideId and scope.mode == mode then return scope end
+end
+
+function Coordinator.NearbyGuide(scope, ref)
+	local id, c = ref.guide, catalog()
+	if id and id ~= scope.guideId and not (scope.skipped and scope.skipped[id])
+		and (not ref.optionalGroup or routeGroupEnabled(scope.route.id, ref.optionalGroup)) then
+		local campaign = scope.expansion and c.Campaign(scope.expansion, c.Player().faction)
+		if guideAccess(id, scope.mode, scope.route, campaign, scope.alternate) then return guideDef(id) end
+	end
 end
 
 local storyPlan
@@ -607,6 +629,47 @@ function Coordinator.PickupsPaused(guideId)
 	if s.guideId ~= guideId or not s.story or starterSegment(s.routeId) ~= "nearby" then return false end
 	local level = ns.QuestState.Level()
 	return not level or level >= 10
+end
+
+-- Use the plan's playable references, not the whole pack, the bookmark of
+-- a different run, or the subset currently close enough for a nearby row.
+function Coordinator.DialogGuides(guideId, kind, listed)
+	local s, c, guides = state(), catalog(), ns.Guides
+	if not s.story or s.mode ~= "leveling" or not s.routeId or s.guideId ~= guideId
+		or s.targetId or s.waiting or not c or not guides or not guides.QuestIndex then return end
+	local scope = Coordinator.NearbyScope(guideId, "leveling")
+	-- A story can deliberately select just a class opening or travel guide.
+	-- Its displayed view is still authoritative, with no extra chapters.
+	if not scope then return {} end
+	if s.routeId ~= scope.route.id then return end
+	local hits, chapters = {}, {}
+	for quest in pairs(listed) do
+		for _, hit in ipairs(guides.QuestIndex(quest)) do
+			if hit.t == kind then
+				hits[hit.guide] = hits[hit.guide] or {}
+				hits[hit.guide][quest] = true
+			end
+		end
+	end
+	local here, starter = hits[guideId] or {}, starterSegment(s.routeId) == "core"
+	for i, ref in ipairs(scope.refs) do
+		if ref.guide == guideId then
+			if ref.optionalGroup then starter = false end
+		elseif hits[ref.guide] then
+			-- A copy cannot bypass a skip, prerequisite or branch projection
+			-- in the active chapter. The index never grants access by itself.
+			local wanted = hits[ref.guide]
+			for quest in pairs(here) do wanted[quest] = nil end
+			local def = next(wanted) and Coordinator.NearbyGuide(scope, ref)
+			local guide = def and c.PlayableGuide(def)
+			if guide then
+				local previous = scope.refs[i - 1]
+				chapters[#chapters + 1] = { guide = guide, wanted = wanted,
+					reason = previous and previous.guide == guideId and "next-chapter" or "route" }
+			end
+		end
+	end
+	return chapters, starter
 end
 
 -- Only an adjacent required chapter on the selected leveling itinerary.
@@ -837,7 +900,7 @@ storyPlan = function(s, skipped, fresh)
 	local function introduction(profile)
 		if c.ExilesReachInProgress() ~= false then return waiting("Check your active introduction", profile.id) end
 		if profile.stages then return choices(profile) end
-		local core = segment(profile.id, profile.entry)
+		local core = segment(profile.id, profile.entry, profile.opening)
 		if core.guideId then return core end
 		if not core.complete then return waiting(core.reason, profile.id) end
 		if not profile.exited then return waiting("Finish your starting story", profile.id) end
@@ -877,7 +940,7 @@ storyPlan = function(s, skipped, fresh)
 	end
 	if kind == "core" or kind == "nearby" or kind == "special" or kind == "allied" then
 		local profile = c.SpecialStarter(s.routeId) or c.RacialStarter(s.routeId)
-		if not profile and s.routeId == "route:start-core-goblin" and p.race == "Goblin" and p.faction == "Horde" then
+		if not profile and c.RacialFallback and c.RacialFallback(p, s.routeId) then
 			local live, why = c.LiveStarter(nil, true)
 			if live and not live.exit then return livePick(live) end
 			return waiting(why or "Check your starter quest log.")
@@ -889,7 +952,7 @@ storyPlan = function(s, skipped, fresh)
 		return shoresPlan(c.CONSTANTS.EXILES_REACH[p.faction])
 	end
 	if s.starter then
-		local profile = c.SpecialStarter() or c.RacialStarter()
+		local profile = c.SpecialStarter() or c.RacialStarter(nil, s.starter)
 		if profile then return introduction(profile) end
 		if p.race == "Pandaren" and p.class ~= "DEATHKNIGHT" and old and ns.QuestState.IsCompleted(31450) == true then
 			local island = c.SpecialStarter("route:start-special-pandaren-neutral")
@@ -1091,8 +1154,11 @@ local function start(pick, opts)
 	pending = {}
 	syncEngine(pick.mode)
 	pending.id = pick.guideId
+	local previousScope = nearbyScope
+	nearbyScope = pick.nearby
 	local called, ok, err = pcall(engine.SetGuide, pick.guideId, opts)
 	if not called or not ok then
+		nearbyScope = previousScope
 		if oldMode then syncEngine(oldMode) end
 		pending = nil
 		return false, called and (err or "refused") or "engine error"
@@ -1166,6 +1232,7 @@ function Coordinator.StartStory(id)
 end
 
 local function completed(s)
+	nearbyScope = nil
 	if (s.routeId or s.story) and savedMode(s) == "leveling" then s.journey = nil end
 	s.routeId, s.guideId, s.entryId, s.targetId, s.mode = nil, nil, nil, nil, nil
 	s.offer, s.blockers, s.skipped, s.storyOption = nil, nil, nil, nil
@@ -1259,6 +1326,7 @@ function Coordinator.Next()
 	local pick = recheck(s, skipped)
 	if not pick.guideId then
 		if not skipping then
+			if pick.starter then return start(pick) end
 			s.blockers = pick.blockers
 			return false, pick.reason
 		end
@@ -1331,7 +1399,8 @@ onFinished = function(guideId, runId)
 		local pick = recheck(s, s.skipped)
 		s.blockers = pick.blockers
 		if pick.complete then completed(s) return end
-		if not pick.guideId and not pick.waiting then ns.Print(pick.reason) return end
+		-- Match restore(): a live starter replaces the finished chapter, not a dead-end card.
+		if not pick.guideId and not pick.waiting and not pick.starter then ns.Print(pick.reason) return end
 		local ok, err = advance(s, pick, true)
 		if not ok then ns.Print(string.format(K.TEXT.startFailed, pick.guideId, tostring(err))) end
 		return
@@ -1352,6 +1421,7 @@ function Coordinator.CanRestore(id)
 	local s = state()
 	if not s.guideId and not s.routeId then
 		local direct = plan(nil, Coordinator.GetMode(), nil, id)
+		if direct.guideId == id then nearbyScope = nil end
 		return direct.guideId == id, direct.reason
 	end
 	local pick = recheck(s, s.skipped)
@@ -1368,6 +1438,7 @@ function Coordinator.CanRestore(id)
 			return false, pick.reason or K.TEXT.noPick
 		end
 	end
+	nearbyScope = pick.nearby
 	syncEngine(pick.mode)
 	return true
 end
@@ -1460,7 +1531,16 @@ local function retryStory(story, routeId, guideId)
 	if guideId and (not engine or engine.GetGuideId() ~= guideId) and not (s.blockers and s.blockers[1]) then return end
 	local pick = recheck(s, s.skipped)
 	if pick.complete then completed(s) return end
-	if pick.guideId and pick.guideId == guideId and pick.routeId == routeId then return end
+	if pick.guideId and pick.guideId == guideId and pick.routeId == routeId then
+		-- A personally accepted parallel branch can change a bounded view
+		-- without changing the registered guide or starting another run.
+		local current = engine and engine.GetGuide and engine.GetGuide()
+		if current and current.starterOpening then
+			local ok, why = engine.SetGuide(guideId)
+			if not ok then ns.Print(why) end
+		end
+		return
+	end
 	if pick.waiting and s.waiting and pick.routeId == routeId and s.blockers and s.blockers[1]
 		and pick.reason == s.blockers[1].reasons[1] then return end
 	if pick.starter and pick.routeId == routeId and liveStatus and pick.starter.text == liveStatus.text
@@ -1509,7 +1589,7 @@ local function scheduleHandoff(quest, kind)
 				return
 			end
 		end
-		if s.routeId == "route:start-core-goblin" and (quest == 14153 or quest == 25202 or quest == 25244) then
+		if c.RecheckRacialStarter and c.RecheckRacialStarter(p, s.routeId, quest) then
 			ns.Events.Coalesce(retryStory, 0.2, retryStory, s.story, s.routeId, s.guideId)
 			return
 		end

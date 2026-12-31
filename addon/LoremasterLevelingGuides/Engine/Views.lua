@@ -94,7 +94,7 @@ local function summarize(rec)
 end
 
 local function evalStep(ctx, i, reached)
-	local step = P.guide.steps[i]
+	local step = (ctx.guide or P.guide).steps[i]
 	local key = stepKey(step, i)
 	local rec = { index = i, key = key, goals = {} }
 	ctx.stepKey = key
@@ -129,6 +129,10 @@ local function evalStep(ctx, i, reached)
 	return rec
 end
 
+function P.previewStep(ctx, i)
+	return evalStep(ctx, i, false)
+end
+
 function P.evaluate()
 	local guide = P.guide
 	if not guide then return nil end
@@ -156,7 +160,7 @@ function P.evaluate()
 	-- Return to the first outstanding skip so the player can undo it.
 	-- An indicator-only guide has no personal evidence and cannot finish.
 	cache.live = cache.live or deferred or (not required and indicator or nil)
-	cache.finished = required == true and not cache.live
+	cache.finished = required == true and not cache.live and not guide.starterOpening
 	cache.count = #steps
 	P.liveKey = cache.live and cache.recs[cache.live].key or nil
 	return cache
@@ -174,13 +178,19 @@ function P.record(i)
 	return rec
 end
 
+-- ATT branch annotations distinguish records, not the in-game quest titles.
+local function displayTitle(title)
+	if not title or not title:find(" Version]", 1, true) then return title end
+	return (title:gsub("%s+%[Male Version%]$", ""):gsub("%s+%[Female Version%]$", ""))
+end
+
 function P.goalText(goal)
 	if type(goal.text) == "string" and goal.text ~= "" then return goal.text end
 	local t, T = goal.t, C.TEXT
 	local fmt = T[t]
 	local here = T.here
 	if t == "accept" or t == "turnin" or t == "complete" then
-		return string.format(fmt, goal.title or P.name("quest", goal.quest) or T.something)
+		return string.format(fmt, displayTitle(goal.title) or P.name("quest", goal.quest) or T.something)
 	elseif t == "kill" then
 		return string.format(fmt, goal.target or T.something)
 	elseif t == "collect" or t == "use" then
@@ -225,10 +235,11 @@ end
 
 local function goalView(goal, gs, gi, phase, map)
 	local text = gs.objective or P.goalText(goal)
-	if gs.pendingTurnIn and not gs.objective and goal.title then text = goal.title end
-	local location = gs.entrance or gs.interaction or (goal.t == "turnin" and (gs.pendingTurnIn or gs.tracker) and {} or goal)
+	if gs.pendingTurnIn and not gs.objective and goal.title then text = displayTitle(goal.title) end
+	local unplaced = gs.liveOnly or (goal.t == "turnin" and (gs.pendingTurnIn or gs.tracker))
+	local location = gs.entrance or gs.interaction or (unplaced and {} or goal)
 	if phase and goal.t ~= "accept" and goal.map ~= map then location = {} end
-	if gs.tracker then text = "Turn in via the quest tracker: " .. (goal.title or C.TEXT.something) end
+	if gs.tracker then text = "Turn in via the quest tracker: " .. (displayTitle(goal.title) or C.TEXT.something) end
 	if goal.t == "achieve" then
 		local status = gs.accountCredit == true and "earned" or gs.accountCredit == false and "not earned" or "credit unknown"
 		text = text .. " (Warband: " .. status .. ")"
@@ -237,13 +248,14 @@ local function goalView(goal, gs, gi, phase, map)
 		index = gi, quest = goal.quest, t = gs.objective and "complete" or goal.t, text = text, done = gs.done == true, optional = goal.optional == true,
 		manual = gs.manual == true, unknown = gs.unknown == true, blocked = gs.blocked == true,
 		accountCredit = gs.accountCredit,
+		objectiveIndex = goal.oi or (gs.tasks and #gs.tasks == 1 and gs.tasks[1].objectiveIndex or nil),
 		have = gs.have, need = gs.need, map = location.map, x = location.x, y = location.y, r = location.r,
 		inapplicable = gs.inapplicable or nil,
 	}
 end
 
 function P.stepTitle(step)
-	if type(step.title) == "string" and step.title ~= "" then return step.title end
+	if type(step.title) == "string" and step.title ~= "" then return displayTitle(step.title) end
 	local goal = step.goals and step.goals[1]
 	return goal and P.goalText(goal) or ""
 end
@@ -383,12 +395,13 @@ end
 local function conflictsFor(cache)
 	if cache.conflicts then return cache.conflicts end
 	local conflicts = {}
-	-- Keep linked breadcrumbs manual, but allow their destination when WoW offers it.
+	-- Retain a single referral's destination. Multiple links and exclusive
+	-- choices are unconditional vetoes, regardless of registration order.
 	for _, step in ipairs((cache.guide or P.guide).steps) do
 		for _, goal in ipairs(step.goals or {}) do
 			for _, id in ipairs(goal.crumbs or {}) do
 				-- Windsong's ride is the selected approach, not an incidental breadcrumb.
-				if id ~= cache.ride or goal.quest ~= 25317 then conflicts[id] = true end
+				if id ~= cache.ride or goal.quest ~= 25317 then conflicts[id] = conflicts[id] and true or goal end
 			end
 			for _, id in ipairs(goal.closedBy or {}) do conflicts[id] = true end
 		end
@@ -397,13 +410,50 @@ local function conflictsFor(cache)
 	return conflicts
 end
 
-function P.canPickUp(cache, goal, state)
-	local id, qs = goal.quest, ns.QuestState
-	return id and not goal.item and not (state.inapplicable or state.optional or state.done or state.unknown
-		or state.blocked or conflictsFor(cache)[id] or cache.ctx.gs.skipq[id] or (goal.closedBy and #goal.closedBy > 0))
+local function conflicts(cache, goal, destination)
+	local link = conflictsFor(cache)[goal.quest]
+	return (goal.closedBy and #goal.closedBy > 0) or (link and link ~= destination)
+end
+
+local function eligibleOffer(cache, goal, state, destination)
+	local id = goal.quest
+	return id and not goal.item and not (state.inapplicable or state.optional or state.unknown
+		or state.blocked or cache.ctx.gs.skipq[id] or conflicts(cache, goal, destination))
 		and (not goal.only or Engine.Matches(goal.only) == true)
-		and qs.IsOnQuest(id) == false and qs.IsCompleted(id) == false and qs.ReadyForTurnIn(id) == false
+		and ns.QuestState.IsCompleted(id) == false
 		and Engine.EvalRequires(goal.requires) == true
+end
+
+function P.canPickUp(cache, goal, state, destination)
+	return not state.done and eligibleOffer(cache, goal, state, destination)
+		and ns.QuestState.IsOnQuest(goal.quest) == false and ns.QuestState.ReadyForTurnIn(goal.quest) == false
+end
+
+-- A core introduction can deliberately follow a referral. Only the live
+-- same-giver handoff can use its one link, never a later or nearby offer.
+local function starterDestination(cache, giver, listed)
+	local steps, i = P.guide.steps, cache.live
+	local before, step, after = steps[i - 1], steps[i], steps[i + 1]
+	if not before or not after or not step.connector or #step.goals ~= 2 then return end
+	local pickup, finish = step.goals[1], step.goals[2]
+	local prior, dest = before.goals[#before.goals], after.goals[1]
+	if not dest or not prior or pickup.t ~= "accept" or pickup.npc ~= giver or not listed[pickup.quest]
+		or next(listed) ~= pickup.quest or next(listed, pickup.quest)
+		or dest.t ~= "accept" or not dest.crumbs or #dest.crumbs ~= 1 or dest.crumbs[1] ~= pickup.quest then return end
+	local req = pickup.requires
+	if not req or req.quest ~= prior.quest or (req.state and req.state ~= "completed")
+		or prior.t ~= "turnin" or prior.npc ~= giver or prior.map ~= pickup.map
+		or not pickup.map or pickup.map ~= ns.Compat.GetPlayerMapId()
+		or finish.t ~= "turnin" or finish.quest ~= pickup.quest or not finish.npc
+		or not finish.map or finish.map == pickup.map or dest.map ~= finish.map then return end
+	for n = i - 1, i + 1 do
+		local row = steps[n]
+		if row.when or row.optionalGroup or row.chapterKey ~= step.chapterKey or Engine.Matches(row.only) ~= true
+			or cache.ctx.gs.manual[stepKey(row, n)] or not P.record(n).applicable then return end
+	end
+	if prior.optional or finish.optional or Engine.Matches(prior.only) ~= true or Engine.Matches(finish.only) ~= true
+		or cache.ctx.gs.skipq[prior.quest] or ns.QuestState.IsCompleted(prior.quest) ~= true then return end
+	if P.canPickUp(cache, dest, P.record(i + 1).goals[1]) then return dest end
 end
 
 local function canHandIn(cache, goal, state)
@@ -414,29 +464,88 @@ local function canHandIn(cache, goal, state)
 		and qs.IsOnQuest(id) == true and qs.ReadyForTurnIn(id) == true and qs.IsCompleted(id) == false
 end
 
+-- Check all matching registrations before acting on the first one. The
+-- player may have skipped a repeated quest in a different chapter.
+local function dialogSteps(chapters, cache, kind, seen)
+	local rows = {}
+	for _, chapter in ipairs(chapters) do
+		local guide = chapter.guide
+		if Engine.GuideMatches(guide) == true and Engine.Eligibility(guide) == "met" then
+			local gs = P.gstate(guide.id)
+			chapter.ctx = { guide = guide, guideId = guide.id, gs = gs }
+			for i, step in ipairs(guide.steps) do
+				local match
+				for _, goal in ipairs(step.goals) do
+					local id = goal.quest
+					if goal.t == kind and chapter.wanted[id] then
+						if cache.ctx.gs.skipq[id] or gs.skipq[id] or gs.manual[stepKey(step, i)]
+							or kind == "accept" and (conflictsFor(cache)[id] or conflicts(chapter, goal)) then
+							seen[id] = true
+						else
+							match = true
+						end
+					end
+				end
+				if match then rows[#rows + 1] = { chapter = chapter, index = i } end
+			end
+		end
+	end
+	return rows
+end
+
 -- Route order is a priority, not a restriction on which eligible dialog can be open.
-local function candidates(kind, giverId, source, eligible, requested)
+local function candidates(kind, giverId, source, eligible, requested, offered)
 	local cache = P.evaluate()
 	local out, seen = {}, {}
 	if not (cache and cache.live and giverId) or Engine.GuideMatches(P.guide) ~= true
 		or Engine.Eligibility(P.guide) ~= "met" then return out end
-	local steps, ctx = P.guide.steps, cache.ctx
-	for i = cache.live, #steps do
-		local step, rec = steps[i], P.record(i)
-		if rec.applicable and not rec.skipped and not ctx.gs.manual[rec.key]
-			and (not step.only or Engine.Matches(step.only) == true)
-			and (not step.when or P.whenHolds(step.when) == true) then
-			for gi, goal in ipairs(step.goals or {}) do
-				local state, id = rec.goals[gi], goal.quest
-				if goal.t == kind and (not requested or id == requested) and not seen[id]
-					and matchesGiver(state.finisher or goal, giverId, source) and eligible(cache, goal, state) then
-					out[#out + 1], seen[id] = id, true
-					if requested then return out end
-				end
+	local co, chapters, starter = ns.Coordinator
+	if source == "npc" and offered and P.mode == "leveling" and co and co.DialogGuides then
+		chapters, starter = co.DialogGuides(P.guideId, kind, offered)
+	end
+	local destination = starter and kind == "accept" and not requested and starterDestination(cache, giverId, offered)
+	local function scan(view, i)
+		local step = (view.guide or P.guide).steps[i]
+		local rec = view.guide and P.previewStep(view.ctx, i) or P.record(i)
+		if not rec.applicable or rec.skipped or view.ctx.gs.manual[rec.key]
+			or Engine.Matches(step.only) ~= true or step.when and P.whenHolds(step.when) ~= true then return end
+		for gi, goal in ipairs(step.goals or {}) do
+			local state, id = rec.goals[gi], goal.quest
+			local contact = state.finisher or goal
+			-- A verified NPC page can supersede a historical contact ID. It
+			-- cannot turn an item or object interaction into an NPC offer.
+			local live = chapters and offered[id] and not contact.object and not goal.object and not goal.item
+			local referral = view == cache and i == cache.live and gi == 1 and destination
+			if goal.t == kind and (not requested or id == requested) and not seen[id]
+				and (not view.guide or view.wanted[id])
+				and (live or not view.guide and matchesGiver(contact, giverId, source))
+				and eligible(view, goal, state, referral) then
+				out[#out + 1], seen[id] = id, true
 			end
 		end
 	end
-	return out
+	for i = cache.live, cache.count do
+		scan(cache, i)
+		if requested and seen[requested] then return out end
+	end
+	if kind == "accept" and source == "npc" and offered and P.mode == "leveling" and ns.Catalog and ns.Catalog.StarterOffer then
+		local step = ns.Catalog.StarterOffer(P.guide, offered)
+		local goal = step and step.goals[1]
+		if goal and goal.t == "accept" and offered[goal.quest] and not seen[goal.quest]
+			and (not requested or requested == goal.quest) and not step.optionalGroup and not step.when
+			and not cache.ctx.gs.manual[step.key] and not goal.optional and matchesGiver(goal, giverId, source)
+			and (not step.only or Engine.Matches(step.only) == true)
+			and ns.Compat.GetPlayerMapId() == goal.map and eligible(cache, goal, {}) then
+			out[#out + 1], seen[goal.quest] = goal.quest, true
+		end
+	end
+	local current, reason = #out
+	if not chapters or #chapters == 0 then return out, current end
+	for _, row in ipairs(dialogSteps(chapters, cache, kind, seen)) do
+		scan(row.chapter, row.index)
+		if not reason and #out > current then reason = row.chapter.reason end
+	end
+	return out, current, reason
 end
 
 local function addPickups(out, guide, giverId, onlyQuest)
@@ -458,12 +567,21 @@ local function addPickups(out, guide, giverId, onlyQuest)
 	end
 end
 
-function Engine.GetAcceptCandidates(giverId, source)
+-- WoW can put an auto-accept quest in the log before its detail panel opens.
+-- This is permission to acknowledge that panel, never a second pickup.
+function Engine.CanAcknowledgeOffer(questId, giverId, source)
+	local co = ns.Coordinator
+	if not questId or source ~= "npc" or co and co.PickupsPaused and co.PickupsPaused(P.guideId) then return false end
+	return ns.QuestState.IsOnQuest(questId) == true
+		and candidates("accept", giverId, source, eligibleOffer, questId, { [questId] = true })[1] == questId
+end
+
+function Engine.GetAcceptCandidates(giverId, source, offered)
 	local co = ns.Coordinator
 	if co and co.PickupsPaused and co.PickupsPaused(P.guideId) then return {} end
-	local out = candidates("accept", giverId, source, P.canPickUp)
+	local out, current, reason = candidates("accept", giverId, source, P.canPickUp, nil, offered)
 	if source ~= "npc" or not giverId or not co or P.mode ~= "leveling" then return out end
-	local current = #out
+	current = current or #out
 	if co.RidePickup then
 		local opening, ride = co.RidePickup()
 		if ride then
@@ -471,6 +589,7 @@ function Engine.GetAcceptCandidates(giverId, source)
 			return out, current, "ride"
 		end
 	end
+	if offered then return out, current, reason end
 	if P.guide and co.PickupChapter and Engine.GuideMatches(P.guide) == true and Engine.Eligibility(P.guide) == "met" then
 		addPickups(out, co.PickupChapter(P.guideId), giverId)
 	end
@@ -485,16 +604,16 @@ local function shrineReturn(giverId, source)
 		and Engine.Eligibility(P.guide) == "met" and canHandIn(cache, goal, {}) then return goal.quest end
 end
 
-function Engine.GetTurnInCandidates(giverId, source)
-	local out = candidates("turnin", giverId, source, canHandIn)
+function Engine.GetTurnInCandidates(giverId, source, listed)
+	local out = candidates("turnin", giverId, source, canHandIn, nil, listed)
 	local id = shrineReturn(giverId, source)
 	if id then table.insert(out, 1, id) end
 	return out
 end
 
-function Engine.CanAutoTurnIn(questId, giverId, source)
+function Engine.CanAutoTurnIn(questId, giverId, source, listed)
 	return questId ~= nil and (shrineReturn(giverId, source) == questId
-		or candidates("turnin", giverId, source, canHandIn, questId)[1] == questId)
+		or candidates("turnin", giverId, source, canHandIn, questId, listed)[1] == questId)
 end
 
 function Engine.GetStepCount()

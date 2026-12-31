@@ -56,14 +56,21 @@ local function forgetWaits(guideId)
 	end
 end
 
+local function playableGuide(id)
+	local guides = P.guides()
+	if type(id) ~= "string" or not guides or type(guides.Get) ~= "function" then return end
+	local def = guides.Get(id)
+	if type(def) ~= "table" or type(def.steps) ~= "table" then return end
+	if ns.Catalog and ns.Catalog.PlayableGuide then return ns.Catalog.PlayableGuide(def) end
+	return def
+end
+
 -- Only an explicit restart discards compatible per-step progress. A cached
 -- finish may belong to an older guide or the former account-credit policy.
 function Engine.SetGuide(id, opts)
 	opts = type(opts) == "table" and opts or {}
-	local guides = P.guides()
-	if type(id) ~= "string" or not guides or type(guides.Get) ~= "function" then return false, "unknown guide" end
-	local def = guides.Get(id)
-	if type(def) ~= "table" or type(def.steps) ~= "table" then return false, "unknown guide" end
+	local def = playableGuide(id)
+	if not def then return false, "unknown guide" end
 	if not modeAllowed(def, P.mode) then return false, "guide is not for mode " .. P.mode end
 	if Engine.GuideMatches(def) == false then return false, "guide does not match this character" end
 	local store = P.store()
@@ -94,9 +101,8 @@ function Engine.Restore()
 	if P.guide then return false end
 	local store = P.store()
 	local id = store.guide
-	local guides = P.guides()
-	local def = id and guides and type(guides.Get) == "function" and guides.Get(id)
-	if type(def) ~= "table" or type(def.steps) ~= "table" then return false end
+	local def = playableGuide(id)
+	if not def then return false end
 	local canRestore = ns.Coordinator and ns.Coordinator.CanRestore
 	if type(canRestore) == "function" then
 		local ok, allowed, reason = pcall(canRestore, id)
@@ -240,6 +246,23 @@ function Engine.Refresh()
 	P.afterEvaluate()
 end
 
+-- A watch event can precede the final credit. Check once after the normal
+-- refresh; the counter itself never authorizes a hand-in.
+local function recheckProgress(run, quest)
+	local cache = P.cache
+	if not cache or not cache.live or Engine.GetRunId() ~= run then return end
+	local index = Engine.GetNearbyFocus() or cache.live
+	local rec = P.record(index)
+	for gi, goal in ipairs(P.guide.steps[index].goals) do
+		local gs = rec.goals[gi]
+		if goal.quest == quest and gs and not gs.done and (gs.tasks or gs.pendingTurnIn or goal.oi)
+			and ns.QuestState.ReadyForTurnIn(quest) == true then
+			Engine.Refresh()
+			return
+		end
+	end
+end
+
 function P.scheduleRefresh(trigger, quest)
 	P.invalidate()
 	if not P.guide then return end
@@ -248,6 +271,9 @@ function P.scheduleRefresh(trigger, quest)
 		ns.Fire(MSG.PLAYTEST_DIAGNOSTIC, "refresh-request", { trigger = P.auditTrigger, questId = quest })
 	end
 	ns.Events.Coalesce(C.COALESCE_KEY, C.COALESCE_SECONDS, Engine.Refresh)
+	if trigger == "progress" and quest then
+		ns.Events.Coalesce(recheckProgress, 0.6, recheckProgress, Engine.GetRunId(), quest)
+	end
 end
 
 -- ---- goals and skips ----------------------------------------------------------

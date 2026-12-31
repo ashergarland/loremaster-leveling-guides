@@ -600,6 +600,17 @@ local function hideCard()
 	frame.steps:Hide()
 end
 
+local function pinnedCount(row, task)
+	if not task or not task.have or task.need ~= row.taskNeed then return end
+	row.count:SetText(GF.GoalCount(task))
+	-- Some localized labels include the count too. Only change the numbers
+	-- in the existing slot, never replace the label with a different task.
+	if task.text and row.goalText and task.text ~= row.goalText
+		and task.text:gsub("%d+%s*/%s*%d+", "#") == row.goalText:gsub("%d+%s*/%s*%d+", "#") then
+		row.label:SetText(task.text)
+	end
+end
+
 local function refreshPinnedCounts()
 	if state.guide ~= UI.EngineCall("GetGuideId") then return end
 	local step = state.index and UI.EngineCall("GetStepView", state.index)
@@ -611,12 +622,13 @@ local function refreshPinnedCounts()
 		if parent and row:IsShown() and row.parentQuest == parent.quest then
 			-- Live labels can include changing counts. At readiness the view drops
 			-- its tasks, but the pinned rows still need the last personal snapshot.
-			if row.objectiveIndex and parent.done and parent.quest then
+			if row.objectiveIndex and parent.quest and (parent.done or not goal or not goal.objectiveIndex) then
 				local q = parent.quest
 				final[q] = final[q] or ns.QuestState.Objectives(q) or {}
-				local task = final[q][row.objectiveIndex]
-				if task and task.have and task.need == row.taskNeed then row.count:SetText(GF.GoalCount(task)) end
-			elseif goal and (row.objectiveIndex and row.objectiveIndex == goal.objectiveIndex or row.goalText == goal.text) then
+				pinnedCount(row, final[q][row.objectiveIndex])
+			elseif goal and row.objectiveIndex and row.objectiveIndex == goal.objectiveIndex then
+				pinnedCount(row, goal)
+			elseif goal and not row.objectiveIndex and row.goalText == goal.text then
 				row.count:SetText(GF.GoalCount(goal))
 			end
 		end

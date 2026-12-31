@@ -51,7 +51,7 @@ end
 function Here.Shows(index)
 	if panel and panel:IsShown() then
 		for _, row in ipairs(panel.rows) do
-			if row.item and row.item.index == index then return true end
+			if row.item and not row.item.external and row.item.index == index then return true end
 		end
 	end
 	return false
@@ -122,7 +122,7 @@ function Here.Layout(frame, y, width)
 		row.detail:SetText((countText ~= "" and not detail:find(countText, 1, true) and countText .. "  " or "") .. detail)
 		row.detail:SetShown(not compact)
 		local nav = ns.Nav
-		row.distance:SetText(nav and nav.FormatDistance and nav.FormatDistance(item.distance)
+		row.distance:SetText(item.checklist and "" or nav and nav.FormatDistance and nav.FormatDistance(item.distance)
 			or string.format(L["%d yd"], math.floor(item.distance + 0.5)))
 		row:Show()
 	end
