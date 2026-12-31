@@ -29,9 +29,7 @@ To test a change, start with a matching player installation. Close WoW, back up 
 
 ### CurseForge releases
 
-Keep **No automatic packaging** selected on CurseForge. Build the player ZIP in the private development repo, then create a draft GitHub release from a commit that includes the [upload workflow](.github/workflows/curseforge.yml). Attach both `LoremasterLevelingGuides-<version>.zip` and its matching `-framework-source.zip` before publishing. Publishing a stable `vX.Y.Z` release from GitHub or an authenticated local `gh` session submits the unchanged player ZIP and release notes to CurseForge project `1910802` using the `CURSEFORGE_API_TOKEN` Actions secret. GitHub prereleases are not submitted.
-
-To check or submit an existing stable release, open **Actions → Upload to CurseForge → Run workflow** on `main` and enter its tag. Leave **dry run** enabled to verify the package and Retail version without uploading. Before unchecking it, or trying again after a failed upload, check the CurseForge **Files** tab for that version, including files awaiting review. A successful upload still goes through CurseForge moderation.
+See the [release runbook](docs/retail/RELEASING.md) for the build checklist, GitHub publishing steps, and how to recover a missed upload. Publishing a stable GitHub release submits the player ZIP to CurseForge for review; prereleases stay on GitHub.
 
 ## Credits and license
 
