@@ -45,7 +45,8 @@ function P.groupEnabled(guideId, groupId)
 			return false
 		end
 	end
-	return P.gstate(guideId).optional[groupId] == true
+	local saved = P.store().g[guideId]
+	return saved and saved.optional and saved.optional[groupId] == true
 end
 
 local function whenState(gs, step, key, reached)
@@ -123,13 +124,19 @@ local function evalStep(ctx, i, reached)
 	summarize(rec)
 	if rec.done then
 		if reached and not ctx.gs.seen[key] then rec.skipped = "done" end
-	elseif rec.required and ctx.gs.manual[key] then
-		rec.skipped = "manual"
+	elseif rec.required then
+		local guide = ctx.guide or P.guide
+		if guide.chapterKey then
+			rec.skipped = Engine.StepSkip(ctx.skips, guide, step)
+		elseif ctx.gs.manual[key] then
+			rec.skipped = "manual"
+		end
 	end
 	return rec
 end
 
 function P.previewStep(ctx, i)
+	ctx.skips = P.cache and P.cache.ctx.skips
 	return evalStep(ctx, i, false)
 end
 
@@ -139,6 +146,9 @@ function P.evaluate()
 	local cache = P.cache
 	if cache and cache.gen == P.gen and cache.mode == P.mode and cache.guideId == P.guideId then return cache end
 	local ctx = newContext()
+	local co = ns.Coordinator
+	local scope = co and co.SkipScope and co.SkipScope(P.guideId)
+	ctx.skips = Engine.SkipPlan(scope or { ids = { P.guideId } })
 	cache = { gen = P.gen, mode = P.mode, guideId = P.guideId, ctx = ctx, recs = {}, live = nil }
 	P.cache = cache
 	local steps = guide.steps or {}
@@ -147,7 +157,7 @@ function P.evaluate()
 		local rec = evalStep(ctx, i, true)
 		cache.recs[i] = rec
 		if rec.required then required = true end
-		if rec.skipped == "manual" then
+		if rec.required and not rec.done and rec.skipped then
 			deferred = deferred or i
 		elseif rec.indicator and not rec.required then
 			indicator = indicator or i
@@ -157,10 +167,11 @@ function P.evaluate()
 			break
 		end
 	end
-	-- Return to the first outstanding skip so the player can undo it.
-	-- An indicator-only guide has no personal evidence and cannot finish.
-	cache.live = cache.live or deferred or (not required and indicator or nil)
-	cache.finished = required == true and not cache.live and not guide.starterOpening
+	-- Exhausting a chapter by skipping is neither a new live step nor a finish.
+	-- A loose legacy deferral still needs its local Undo control.
+	cache.live = cache.live or (not guide.chapterKey and deferred or nil) or (not required and indicator or nil)
+	cache.deferred = deferred ~= nil and not cache.live
+	cache.finished = required == true and not cache.live and not deferred and not guide.starterOpening
 	cache.count = #steps
 	P.liveKey = cache.live and cache.recs[cache.live].key or nil
 	return cache
@@ -371,9 +382,13 @@ function Engine.GetStepView(index)
 		note = rec.indicator and not rec.required and "No personal story requirement is mapped here."
 			or "Check your quest log. Progress will recheck when it updates."
 	end
+	-- Keep the public manual skip marker. Only the originating step can
+	-- undo it, not a prerequisite-dependent quest or a second registration.
+	local deferred = rec.skipped == "dependency" or rec.skipped == "manual" and not P.cache.ctx.gs.manual[rec.key]
 	return {
 		index = index, key = rec.key, title = P.stepTitle(step), note = note, targetName = targetName, targets = targets, state = rec.state,
-		skipped = rec.skipped, connector = step.connector == true, optionalGroup = step.optionalGroup, travelZone = travelZone,
+		skipped = deferred and "manual" or rec.skipped, deferred = deferred or nil,
+		connector = step.connector == true, optionalGroup = step.optionalGroup, travelZone = travelZone,
 		credits = step.credits, goals = goals,
 	}
 end
@@ -381,6 +396,39 @@ end
 function Engine.GetLiveStep()
 	local cache = P.evaluate()
 	return cache and cache.live or nil
+end
+
+function Engine.PreviewSteps(id, skips, receipts)
+	local registry = P.guides()
+	local def = id == P.guideId and P.guide or registry and registry.Get(id)
+	if not def then return end
+	local gs = P.store().g[id] or {}
+	local ctx = { guideId = id, guide = def, skips = skips, gs = {
+		ticks = gs.ticks or {}, latch = gs.latch or {}, when = gs.when or {}, manual = gs.manual or {},
+	} }
+	local rows = {}
+	for i, step in ipairs(def.steps) do
+		local rec = evalStep(ctx, i, false)
+		local goal, quest
+		for gi, g in ipairs(rec.goals) do
+			local authored = step.goals[gi]
+			if not g.inapplicable and not g.passive and not g.optional then
+				quest = quest or authored.quest
+				if not goal and not g.done then goal = P.goalText(authored) end
+			end
+		end
+		local state = rec.skipped == "inapplicable" and "Not used"
+			or rec.required and receipts and receipts[rec.key] and "Complete"
+			or rec.skipped and "Skipped"
+			or rec.required and rec.done and "Complete"
+			or rec.state == "blocked" and "Blocked"
+			or rec.state == "unknown" and "Unknown"
+			or quest and ns.QuestState.IsOnQuest(quest) == true and "Active" or "Open"
+		rows[#rows + 1] = { key = rec.key, label = P.stepTitle(step), number = i,
+			status = state, complete = state == "Complete", quest = quest, detail = goal,
+			active = id == P.guideId and P.cache and P.cache.live == i }
+	end
+	return rows, def.title
 end
 
 Engine.GetStepIndex = Engine.GetLiveStep
@@ -418,7 +466,7 @@ end
 local function eligibleOffer(cache, goal, state, destination)
 	local id = goal.quest
 	return id and not goal.item and not (state.inapplicable or state.optional or state.unknown
-		or state.blocked or cache.ctx.gs.skipq[id] or conflicts(cache, goal, destination))
+		or state.blocked or cache.ctx.gs.skipq[id] or Engine.IsQuestSkipped(id) or conflicts(cache, goal, destination))
 		and (not goal.only or Engine.Matches(goal.only) == true)
 		and ns.QuestState.IsCompleted(id) == false
 		and Engine.EvalRequires(goal.requires) == true
@@ -458,7 +506,7 @@ end
 
 local function canHandIn(cache, goal, state)
 	local id, qs = goal.quest, ns.QuestState
-	return id and not (cache.ctx.gs.skipq[id] or state.inapplicable or state.optional or state.done
+	return id and not (cache.ctx.gs.skipq[id] or Engine.IsQuestSkipped(id) or state.inapplicable or state.optional or state.done
 		or state.unknown or state.blocked or state.tracker)
 		and (not goal.only or Engine.Matches(goal.only) == true)
 		and qs.IsOnQuest(id) == true and qs.ReadyForTurnIn(id) == true and qs.IsCompleted(id) == false

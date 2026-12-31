@@ -173,6 +173,7 @@ Compat.IsComplete = questFlag("C_QuestLog.IsComplete")
 Compat.ReadyForTurnIn = questFlag("C_QuestLog.ReadyForTurnIn")
 Compat.IsQuestFlaggedCompleted = questFlag("C_QuestLog.IsQuestFlaggedCompleted")
 Compat.IsQuestFlaggedCompletedOnAccount = questFlag("C_QuestLog.IsQuestFlaggedCompletedOnAccount")
+Compat.IsCampaignQuest = questFlag("C_CampaignInfo.IsCampaignQuest")
 
 -- A history flag and an outstanding copy of the same quest disagree. Wait
 -- for a consistent log update; neither account credit nor readiness is a turn-in.
@@ -312,11 +313,12 @@ function Compat.QuestItem(questId)
 	if not isId(id) or (Compat.GetItemCount(id) or 0) < 1 then return nil end
 	-- The secure item action would equip wearable items instead of using them.
 	if callBoolean("C_Item.IsEquippableItem", id) ~= false then return nil end
+	local name = link:match("|h%[(.-)%]|h")
 	local got, start, duration, enabled = call("GetQuestLogSpecialItemCooldown", index)
 	if got and readInteger(enabled) == 1 and readNumber(start) and start >= 0 and readNumber(duration) and duration > 0 then
-		return id, icon, start, duration
+		return id, icon, start, duration, name
 	end
-	return id, icon
+	return id, icon, nil, nil, name
 end
 
 local function readObjective(list, i)

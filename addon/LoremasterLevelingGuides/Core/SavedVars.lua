@@ -7,7 +7,8 @@
 --                     that ran) once one has. progress.packs and coordinator
 --                     preferences live here.
 --   character DB      LoremasterLevelingGuidesCharDB (SavedVariablesPerCharacter): this
---                     character's own file, { schema = 1, progress = {} }. The
+--                     character's own file, { schema = 1, progress = {} }, plus
+--                     `appearance` ({ scheme }) once the character picks a theme. The
 --                     step ticks, skips, current guide and route position live
 --                     in progress, reached through ns.CharState(). It has no
 --                     migration: it is new, readers ignore keys they do not know,

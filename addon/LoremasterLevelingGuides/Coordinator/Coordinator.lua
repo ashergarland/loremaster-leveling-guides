@@ -7,7 +7,7 @@
 -- call time (PACK_CONTRACT 7.1).
 --
 --   GetMode() SetMode(mode)           Start(guideId, opts) -> ok, err      StartRoute(routeId, opts)
---   Resume() -> ok, err               Next() -> ok, err                    Current()
+--   Resume() -> ok, err               Next() -> ok, err                    Revisit() -> ok, err
 --   /llg start route:live-starter     Current().starter -> live quest/waypoint or waiting text, never guide credit
 --   SetOptionalGroup(guideId, groupId, enabled)  GetOptionalGroups(guideId) -> { [groupId] = bool }  IsOptionalGroupEnabled
 --   SetRouteOptional(routeId, groupId, enabled)  IsDone(guideId)  Pick(routeId)  Offer(guideId)
@@ -22,7 +22,7 @@ Coordinator.CONSTANTS = {
 	MODES = { leveling = true, loremaster = true },
 	PREF_GROUP = "coordinator",
 	PREF_MODE = "coordinator.mode",
-	COMMANDS = { mode = "mode", start = "start", resume = "resume", next = "next" },
+	COMMANDS = { mode = "mode", start = "start", resume = "resume", next = "next", revisit = "revisit" },
 	WALK_LIMIT = 64,
 	PREREQ_DEPTH = 8,
 	STORY_LEVEL = 30,
@@ -35,7 +35,9 @@ Coordinator.CONSTANTS = {
 	FIVE_ROUTES = { Horde = "route:cataclysm-horde-five-zones", Alliance = "route:cataclysm-alliance-five-zones" },
 	TEXT = {
 		complete = "Personal story complete. Check Warband credit in Browse Loremaster.",
-		skipped = "Skipped; /llg resume to revisit",
+		skipped = "Only skipped quests remain.",
+		required = "Finish the required steps in this chapter first.",
+		noSkips = "No skipped quests to revisit.",
 		unresolved = "Personal progress unverified; /llg resume to recheck",
 		wrongMode = "Select the matching mode first",
 		offer = "Next: %s (/llg next)",
@@ -56,7 +58,7 @@ local K = Coordinator.CONSTANTS
 local sessionState = { optionalGroups = {}, routeOptional = {} }
 local sessionMode
 local liveStatus -- never persist client text, points or a synthetic Engine guide
-local nearbyScope
+local nearbyScope, skipScope
 local handled = {} -- "guideId#runId" handled this session (Engine run counters may reset on reload)
 
 ------------------------------------------------------------------------------
@@ -202,9 +204,40 @@ local function satisfied(id, work)
 	return work.completion.total > 0 or next(work.actions) ~= nil
 end
 
+function Coordinator.SkipScope(id)
+	if skipScope and skipScope.guideId == id then return skipScope end
+end
+
+local function currentSkips()
+	local engine = ns.Engine
+	if not engine or not skipScope then return end
+	if state().parked and engine.SkipPlan then return engine.SkipPlan(skipScope) end
+	if engine.CurrentSkips then return engine.CurrentSkips() end
+end
+
+function Coordinator.SkippedChapter()
+	local skips = currentSkips()
+	return skips and skips.first
+end
+
+function Coordinator.PreviewSteps(id)
+	local engine, receipts = ns.Engine, state().actions
+	if engine and engine.PreviewSteps then
+		local skips = skipScope and id == state().guideId and currentSkips()
+		if skipScope and not skips then
+			for _, guideId in ipairs(skipScope.ids) do
+				if id == guideId then skips = currentSkips() break end
+			end
+		end
+		return engine.PreviewSteps(id, skips, receipts and receipts[id])
+	end
+end
+
 function Coordinator.IsDone(id)
 	local s, c = state(), catalog()
-	if c and satisfied(id, c.Personal(id)) then return "finished" end
+	local work = c and c.Personal(id, currentSkips())
+	if work and satisfied(id, work) then return "finished" end
+	if work and work.deferred then return "skipped" end
 	if s.skipped and s.skipped[id] then return "skipped" end
 end
 
@@ -377,12 +410,15 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 	if #list == 0 then return blocked(K.TEXT.noPick) end
 	local pick = { mode = mode, entryId = entryId, routeId = routeId, targetId = target, skipped = skipped,
 		blockers = {}, done = 0, total = 0 }
+	pick.skipScope = { ids = list, skipped = skipped }
+	local engine = ns.Engine
+	local skips = engine and engine.SkipPlan and engine.SkipPlan(pick.skipScope)
 	local start, segment = c.ExilesStart(route)
 	local open = {}
 	for _, id in ipairs(list) do
 		local ok, why = guideAccess(id, mode, route, campaign, alternate)
 		if not ok then return blocked(why) end
-		local w = c.Personal(id)
+		local w = c.Personal(id, skips)
 		work[id] = w
 		if not target or id == target then
 			pick.total = pick.total + 1
@@ -420,15 +456,17 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 		return pick
 	end
 	local visited = {}
+	local function deferred(id)
+		return work[id].deferred or skipped and skipped[id] and not (engine and engine.SkipPlan)
+	end
 	local function selectGuide(id, depth)
-		if visited[id] or depth > K.PREREQ_DEPTH then return nil end
+		if visited[id] or depth > K.PREREQ_DEPTH or deferred(id) then return nil end
 		visited[id] = true
 		local w = work[id]
 		local why, reasons = w.eligibility, w.reasons
-		if skipped and skipped[id] then why, reasons = "skipped", { K.TEXT.skipped } end
 		if why == "met" then return id end
 		pick.blockers[#pick.blockers + 1] = { guide = id, why = why, reasons = reasons }
-		if mode ~= "loremaster" or why == "skipped" then return nil end
+		if mode ~= "loremaster" then return nil end
 		for _, req in ipairs(w.missing) do
 			for _, candidate in ipairs(list) do
 				local provider = work[candidate]
@@ -445,14 +483,26 @@ local function plan(routeId, mode, entryId, target, skipped, previousOption, cam
 		pick.guideId = selectGuide(id, 1)
 		if pick.guideId or start or route and route.entry and route.entry.kind == "start"
 			or (capital and id == list[1]) then break end
-		if mode == "leveling" and not (skipped and skipped[id]) then break end
+		if mode == "leveling" and not deferred(id) then break end
 	end
+	pick.skipScope.guideId = pick.guideId
 	if pick.guideId and not target and mode == "leveling" then
-		for i, id in ipairs(open) do
-			if id == pick.guideId then pick.nextGuideId = open[i + 1] break end
+		local found
+		for _, id in ipairs(open) do
+			if found and not deferred(id) then pick.nextGuideId = id break end
+			if id == pick.guideId then found = true end
 		end
 	end
-	if not pick.guideId then pick.reason = pick.blockers[1].reasons[1] or K.TEXT.noPick end
+	if not pick.guideId then
+		-- Retain the actual gate when the next chapter is not playable yet.
+		if skips then
+			pick.parked, pick.waiting = true, true
+			if not pick.blockers[1] then
+				pick.blockers[1] = { guide = skips.first, why = "skipped", reasons = { K.TEXT.skipped } }
+			end
+		end
+		pick.reason = pick.blockers[1] and pick.blockers[1].reasons[1] or K.TEXT.noPick
+	end
 	if route and not target and pick.guideId then
 		pick.nearby = { guideId = pick.guideId, mode = mode, refs = nearbyRefs,
 			route = route, expansion = campaign and campaign.expansion, alternate = alternate, skipped = skipped }
@@ -523,7 +573,7 @@ function Coordinator.PickGuide(id, mode)
 		return blocked("Choose a leveling guide to continue your introduction")
 	end
 	local direct = plan(nil, mode, nil, id)
-	if mode ~= "loremaster" or direct.guideId or direct.complete or not c then return direct end
+	if mode ~= "loremaster" or direct.guideId or direct.complete or direct.parked or not c then return direct end
 	for _, route in ipairs(c.Routes({ mode = mode, faction = c.Player().faction })) do
 		for _, ref in ipairs(route.guides or {}) do
 			if ref.guide == id then
@@ -724,6 +774,7 @@ storyPlan = function(s, skipped, fresh)
 		pick.waiting, pick.mode, pick.story = true, "leveling", s.story
 		pick.approach = approach
 		pick.routeId = routeId or s.routeId
+		if pick.routeId == s.routeId then pick.skipped = skipped end
 		return pick
 	end
 	local function segment(id, entry, target)
@@ -756,7 +807,7 @@ storyPlan = function(s, skipped, fresh)
 			local alternate, entry = c.DragonEntry(path, p)
 			if alternate then
 				local pick = plan(alternate, "leveling", entry, nil, s.routeId == alternate and skipped or nil, nil, path)
-				if not pick.guideId and not pick.complete then return pause(pick.reason) end
+				if not pick.guideId and not pick.complete and not pick.parked then return pause(pick.reason) end
 				if pick.complete and ns.QuestState.IsCompleted(path.stopQuest) ~= true then return pause("Check your Dragon Isles campaign.") end
 				pick.story, pick.storyOption = s.story, path.optionId
 				return pick
@@ -803,7 +854,7 @@ storyPlan = function(s, skipped, fresh)
 			stop.previewEnd = true
 			return stop
 		end
-		if not pick.guideId and not pick.complete then return pause(pick.reason) end
+		if not pick.guideId and not pick.complete and not pick.parked then return pause(pick.reason) end
 		pick.story, pick.targetId, pick.storyOption = s.story, nil, entered and path.optionId or nil
 		if pick.guideId and s.routeId and s.routeId ~= id then pick.transition = title end
 		return pick
@@ -815,14 +866,14 @@ storyPlan = function(s, skipped, fresh)
 		if p.level < 10 then return waiting("Finish the starter experience and reach level 10") end
 		if s.story == "five-zones" and p.level >= K.STORY_LEVEL then
 			local pick = segment(five)
-			if pick.guideId or pick.complete then return pick end
+			if pick.guideId or pick.complete or pick.parked then return pick end
 			return waiting(pick.reason, five, pick.approach)
 		end
 		local pick = segment(old)
 		if pick.complete and s.story == "five-zones" then
 			return waiting("Old World bridge complete. Reach level 30 to continue.", old)
 		end
-		if pick.guideId or pick.complete or not fresh and s.guideId and s.routeId == old then return pick end
+		if pick.guideId or pick.complete or pick.parked or not fresh and s.guideId and s.routeId == old then return pick end
 		return waiting(pick.reason, old)
 	end
 	if campaign and s.routeId then
@@ -980,7 +1031,7 @@ storyPlan = function(s, skipped, fresh)
 	end
 	if not campaign and s.routeId and s.routeId == five then
 		local pick = segment(five)
-		if pick.guideId or pick.complete or s.guideId and not pick.approach then return pick end
+		if pick.guideId or pick.complete or pick.parked or s.guideId and not pick.approach then return pick end
 		return waiting(pick.reason, five, pick.approach)
 	end
 	if not campaign and s.routeId and s.routeId == old then
@@ -1050,7 +1101,7 @@ end
 
 local function recheck(s, skipped)
 	if s.story then return storyPlan(s, skipped) end
-	if not s.routeId and not s.guideId then return blocked(K.TEXT.nothing) end
+	if not s.routeId and not s.guideId and not s.targetId then return blocked(K.TEXT.nothing) end
 	if catalog() and s.routeId == catalog().LiveRoute.id then return livePlan(s) end
 	local target = s.targetId
 	if not s.routeId then target = target or s.guideId end
@@ -1071,7 +1122,8 @@ local function remember(s)
 	if (s.routeId or s.story) and savedMode(s) == "leveling" then
 		s.journey = { routeId = s.routeId, entryId = s.entryId, guideId = s.guideId, mode = "leveling",
 			storyOption = s.storyOption, starter = s.starter, story = s.story,
-			bridgeQuest = s.bridgeQuest, waiting = s.waiting, previewEnd = s.previewEnd }
+			bridgeQuest = s.bridgeQuest, waiting = s.waiting, previewEnd = s.previewEnd,
+			skipped = s.skipped, parked = s.parked }
 	end
 end
 
@@ -1083,6 +1135,7 @@ local function follow(pick)
 	remember(s)
 	s.routeId, s.entryId, s.mode = pick.routeId, pick.entryId, "leveling"
 	s.guideId, s.targetId, s.offer, s.storyOption, s.skipped = nil, nil, nil, nil, nil
+	s.parked, nearbyScope, skipScope = nil, nil, nil
 	s.starter, s.story, s.bridgeQuest, s.waiting = pick.starter.key, pick.story, nil, nil
 	s.previewEnd = nil
 	s.blockers = blocked("Live starter; /llg resume to recheck").blockers
@@ -1094,14 +1147,15 @@ local function follow(pick)
 	return true
 end
 
-local function waitForStory(pick)
+local function waitForWork(pick)
 	local s, engine = state(), ns.Engine
 	if not engine then return false, K.TEXT.noEngine end
 	local id = engine.GetGuideId and engine.GetGuideId()
 	if id and (not engine.CloseTab or not engine.CloseTab(id)) then return false, "Close the current guide first" end
 	remember(s)
 	s.story, s.routeId, s.mode, s.waiting = pick.story, pick.routeId, pick.mode, true
-	s.guideId, s.entryId, s.targetId, s.skipped = nil, pick.entryId, nil, nil
+	s.guideId, s.entryId, s.targetId, s.skipped = nil, pick.entryId, pick.targetId, pick.skipped
+	s.parked, nearbyScope, skipScope = pick.parked, nil, pick.skipScope
 	s.offer, s.starter, s.storyOption, s.bridgeQuest = nil, nil, pick.storyOption, nil
 	if pick.previewEnd and not s.previewEnd then ns.Print(pick.reason) end
 	s.previewEnd = pick.previewEnd
@@ -1145,7 +1199,7 @@ function Coordinator.IsPickupHandoff(previous)
 end
 
 local function start(pick, opts)
-	if pick.waiting then return waitForStory(pick) end
+	if pick.waiting then return waitForWork(pick) end
 	if pick.starter then return follow(pick) end
 	if not pick.guideId then return false, pick.reason or K.TEXT.noPick end
 	local engine = ns.Engine
@@ -1154,11 +1208,11 @@ local function start(pick, opts)
 	pending = {}
 	syncEngine(pick.mode)
 	pending.id = pick.guideId
-	local previousScope = nearbyScope
-	nearbyScope = pick.nearby
+	local previousScope, previousSkips = nearbyScope, skipScope
+	nearbyScope, skipScope = pick.nearby, pick.skipScope
 	local called, ok, err = pcall(engine.SetGuide, pick.guideId, opts)
 	if not called or not ok then
-		nearbyScope = previousScope
+		nearbyScope, skipScope = previousScope, previousSkips
 		if oldMode then syncEngine(oldMode) end
 		pending = nil
 		return false, called and (err or "refused") or "engine error"
@@ -1166,7 +1220,7 @@ local function start(pick, opts)
 	local s, event = state(), pending
 	pending = nil
 	remember(s)
-	s.starter, liveStatus = nil, nil
+	s.starter, liveStatus, s.parked = nil, nil, nil
 	s.routeId, s.guideId, s.entryId = pick.routeId, pick.guideId, pick.entryId
 	s.targetId, s.mode, s.offer = pick.targetId, pick.mode, nil
 	s.storyOption = pick.storyOption
@@ -1232,16 +1286,19 @@ function Coordinator.StartStory(id)
 end
 
 local function completed(s)
-	nearbyScope = nil
+	local parked = s.parked
+	nearbyScope, skipScope, s.parked = nil, nil, nil
 	if (s.routeId or s.story) and savedMode(s) == "leveling" then s.journey = nil end
 	s.routeId, s.guideId, s.entryId, s.targetId, s.mode = nil, nil, nil, nil, nil
 	s.offer, s.blockers, s.skipped, s.storyOption = nil, nil, nil, nil
 	s.story, s.bridgeQuest, s.waiting = nil, nil, nil
 	s.previewEnd = nil
 	ns.Print(K.TEXT.complete)
+	if parked and ns.Engine and ns.Engine.RefreshStarter then ns.Engine.RefreshStarter() end
 end
 
 local function resumePosition(s, which)
+	if s.parked and which ~= "leveling" then return s end
 	if which == "leveling" or (which == "current" and not s.guideId and not s.routeId and not s.story)
 		or (which == nil and not s.story and (not s.guideId or (Coordinator.GetMode() == "leveling" and s.mode == "loremaster"))) then
 		if s.journey then return s.journey end
@@ -1252,14 +1309,14 @@ end
 
 function Coordinator.PreviewResume(which)
 	local pos = resumePosition(state(), which)
-	return pos and recheck(pos) or blocked(K.TEXT.nothing)
+	return pos and recheck(pos, pos.skipped) or blocked(K.TEXT.nothing)
 end
 
 function Coordinator.Resume(which)
 	local s = state()
 	local pos = resumePosition(s, which)
 	if not pos then return false, K.TEXT.nothing end
-	local pick = recheck(pos)
+	local pick = recheck(pos, pos.skipped)
 	if pick.starter then liveStatus = nil end
 	if pick.complete then
 		if pos == s then completed(s) else s.journey = nil end
@@ -1271,10 +1328,10 @@ function Coordinator.Resume(which)
 	local ok, err = start(pick)
 	if ok then
 		Coordinator.SetMode(pick.mode)
-		-- An unresolved manual skip may leave the Engine on the same run.
-		-- Explicit Resume reopens just those steps, preserving other ticks.
-		local e = ns.Engine
-		if pick.guideId and e.SkippedSteps and e.Unskip and e.GetGuideId and e.GetGuideId() == pick.guideId then
+		-- Only legacy, non-chapter deferrals reopen on ordinary Resume.
+		local e, def = ns.Engine, pick.guideId and guideDef(pick.guideId)
+		if def and not def.chapterKey and e.SkippedSteps and e.Unskip
+			and e.GetGuideId and e.GetGuideId() == pick.guideId then
 			for _, index in ipairs(e.SkippedSteps()) do
 				if e.GetGuideId() ~= pick.guideId then break end
 				e.Unskip(index)
@@ -1298,8 +1355,7 @@ function Coordinator.FinishAction(guideId)
 	if s.journey then return "resume" end
 end
 
-function Coordinator.Next()
-	local s = state()
+local function skipAllowed(s)
 	local c = catalog()
 	if s.story and c and c.IsChromieTrip(guideDef(s.guideId)) then return false, "Finish the trip in game." end
 	if s.story and c and c.CONSTANTS.CAMPAIGNS[s.story] then
@@ -1314,16 +1370,40 @@ function Coordinator.Next()
 	end
 	if s.starter then return false, "Finish the starter in game; /llg resume to recheck" end
 	if not s.guideId then return false, K.TEXT.nothing end
-	if not s.routeId then
+	return true
+end
+
+function Coordinator.CanSkipChapter()
+	local s, engine = state(), ns.Engine
+	return skipAllowed(s) and engine and engine.CanSkipChapter and engine.GetGuideId and engine.GetGuideId() == s.guideId
+		and engine.CanSkipChapter()
+end
+
+local function chapterChoices(s, clear)
+	local skipped = {}
+	for id, value in pairs(s.skipped or {}) do
+		if value and id ~= clear then skipped[id] = true end
+	end
+	return skipped
+end
+
+function Coordinator.Next()
+	local s, engine = state(), ns.Engine
+	local allowed, why = skipAllowed(s)
+	if not allowed then return false, why end
+	local skipping = Coordinator.IsDone(s.guideId) ~= "finished"
+	if skipping and engine and engine.CanSkipChapter and not Coordinator.CanSkipChapter() then
+		return false, K.TEXT.required
+	end
+	if not s.routeId and not (skipping and s.targetId) then
 		local nextId = nextOffer(s)
 		if not nextId then return false, K.TEXT.nothing end
 		return Coordinator.Start(nextId)
 	end
-	local skipped = {}
-	for id in pairs(s.skipped or {}) do skipped[id] = true end
-	local skipping = Coordinator.IsDone(s.guideId) ~= "finished"
+	local skipped = chapterChoices(s)
 	if skipping then skipped[s.guideId] = true end
 	local pick = recheck(s, skipped)
+	if pick.parked then return start(pick) end
 	if not pick.guideId then
 		if not skipping then
 			if pick.starter then return start(pick) end
@@ -1336,6 +1416,22 @@ function Coordinator.Next()
 		return false, K.TEXT.noNext
 	end
 	return start(pick)
+end
+
+function Coordinator.Revisit()
+	local s, engine = state(), ns.Engine
+	local id = Coordinator.SkippedChapter()
+	if not id then return false, K.TEXT.noSkips end
+	if not engine or not engine.ReopenSkips then return false, K.TEXT.noEngine end
+	local undo = engine.ReopenSkips(id)
+	local pick = recheck(s, chapterChoices(s, id))
+	local ok, why
+	if pick.guideId then ok, why = start(pick) end
+	if not ok then
+		if undo then undo() end
+		return false, why or pick.reason or K.TEXT.noPick
+	end
+	return true
 end
 
 function Coordinator.Current()
@@ -1352,11 +1448,11 @@ function Coordinator.Current()
 		guideId = s.guideId, targetId = s.targetId, offer = s.offer, journey = saved,
 		story = s.story, preview = preview(s.story), previewEnd = s.previewEnd, journeyPreview = saved and preview(saved.story),
 		storyTitle = storyTitle(s.story), journeyTitle = saved and storyTitle(saved.story),
-		waiting = s.waiting, starterActive = s.starter ~= nil,
+		waiting = s.waiting, parked = s.parked, starterActive = s.starter ~= nil,
 		matchesBookmark = saved and savedMode(s) == "leveling" and s.routeId == saved.routeId
 			and s.entryId == saved.entryId and s.story == saved.story and s.guideId == saved.guideId,
 		blockers = s.starter and liveStatus and blocked(liveStatus.text).blockers or s.blockers,
-		starter = s.starter and liveStatus or wait and (liveStatus or { title = storyTitle(s.story), text = wait.reasons[1] }) }
+		starter = s.starter and liveStatus or not s.parked and wait and (liveStatus or { title = storyTitle(s.story), text = wait.reasons[1] }) or nil }
 end
 
 local function confirmed(id)
@@ -1412,6 +1508,18 @@ end
 
 ns.On(ns.MSG.GUIDE_FINISHED, onFinished, Coordinator)
 
+-- A skip or a personal turn-in can leave only deferred work. Replan from
+-- the actual choices, without making this a chapter skip or a finish.
+ns.On(ns.MSG.STEP_STATE, function(id)
+	local s, engine = state(), ns.Engine
+	if pending or not id or id ~= s.guideId or not engine or not engine.IsDeferred
+		or engine.GetGuideId() ~= id or not engine.IsDeferred() then return end
+	local pick = recheck(s, s.skipped)
+	if pick.guideId == id then return end
+	local ok, why = start(pick)
+	if not ok then ns.Print(why) end
+end, Coordinator)
+
 -- Called before Engine.Restore adopts the persisted guide (also on late pack
 -- load). Never turn a missing route into a loose guide with an exit chain.
 function Coordinator.CanRestore(id)
@@ -1419,9 +1527,10 @@ function Coordinator.CanRestore(id)
 	-- Engine subscribes to PACKS_CHANGED before Catalog does.
 	if catalog() then catalog().Refresh() end
 	local s = state()
+	if s.parked then return false, K.TEXT.skipped end
 	if not s.guideId and not s.routeId then
 		local direct = plan(nil, Coordinator.GetMode(), nil, id)
-		if direct.guideId == id then nearbyScope = nil end
+		if direct.guideId == id then nearbyScope, skipScope = nil, direct.skipScope end
 		return direct.guideId == id, direct.reason
 	end
 	local pick = recheck(s, s.skipped)
@@ -1438,7 +1547,7 @@ function Coordinator.CanRestore(id)
 			return false, pick.reason or K.TEXT.noPick
 		end
 	end
-	nearbyScope = pick.nearby
+	nearbyScope, skipScope = pick.nearby, pick.skipScope
 	syncEngine(pick.mode)
 	return true
 end
@@ -1460,7 +1569,7 @@ end
 
 local function restore()
 	local s, engine = state(), ns.Engine
-	if s.story then
+	if s.story or s.parked then
 		local pick = recheck(s, s.skipped)
 		if pick.complete then completed(s)
 		elseif pick.guideId and engine and engine.GetGuideId() == pick.guideId and s.guideId == pick.guideId then
@@ -1478,7 +1587,7 @@ local function restore()
 	if not s.guideId or not (engine and engine.GetGuideId) then return end
 	local pick = recheck(s, s.skipped)
 	if pick.complete then completed(s)
-	elseif not pick.guideId then
+	elseif not pick.guideId and not pick.parked then
 		s.blockers = pick.blockers
 		ns.Print(pick.reason)
 	elseif engine.GetGuideId() ~= pick.guideId or s.guideId ~= pick.guideId then
@@ -1490,6 +1599,12 @@ local function restore()
 		syncEngine(s.mode)
 		remember(s)
 	end
+end
+
+-- A paused one-off has no Engine tab to observe a real turn-in. Do not
+-- redirect a later selection if the player switched guides in the meantime.
+local function retryParked(scope)
+	if state().parked and scope == skipScope then restore() end
 end
 
 -- The last turn-in may precede the campaign/zone update. Retry only a
@@ -1555,6 +1670,12 @@ end
 
 local function scheduleHandoff(quest, kind)
 	local s, c, engine = state(), catalog(), ns.Engine
+	if s.parked and not s.story then
+		if kind == "accepted" or kind == "turnedin" or kind == "removed" or kind == "log" or quest == "PLAYER_LEVEL_UP" then
+			ns.Events.Coalesce(retryParked, 0.2, retryParked, skipScope)
+		end
+		return
+	end
 	if s.starter and not s.story then
 		ns.Events.Coalesce(Coordinator, 0.2, retryLive)
 		return
@@ -1644,7 +1765,7 @@ function Coordinator:OnInitialize()
 		s.skipped[s.guideId], s.blockers = nil, nil
 		if not next(s.skipped) then s.skipped = nil end
 	end
-	if s.guideId or s.starter or s.story then sessionMode = savedMode(s) end
+	if s.guideId or s.starter or s.story or s.parked then sessionMode = savedMode(s) end
 	syncEngine(Coordinator.GetMode())
 	pcall(ns.RegisterDefaults, K.PREF_GROUP, { mode = K.DEFAULT_MODE })
 end
@@ -1681,3 +1802,4 @@ end, "start <guide or route id>")
 
 ns.RegisterCommand(K.COMMANDS.resume, function(rest) say(Coordinator.Resume((rest or ""):match("^%s*(%S+)"))) end, "resume [leveling]")
 ns.RegisterCommand(K.COMMANDS.next, function() say(Coordinator.Next()) end, "next guide")
+ns.RegisterCommand(K.COMMANDS.revisit, function() say(Coordinator.Revisit()) end, "revisit skipped quests")

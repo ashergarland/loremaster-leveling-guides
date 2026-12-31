@@ -1420,7 +1420,12 @@ local function idleShown()
 end
 
 function Nav.PlaytestArrowState()
-	if frame:IsVisible() then return true, mode end
+	if frame:IsVisible() then
+		local alpha = frame.GetEffectiveAlpha and frame:GetEffectiveAlpha() or frame:GetAlpha()
+		if alpha == 0 then return false, "transparent" end
+		return true, mode
+	end
+	if frame:IsShown() then return false, "parent-hidden" end
 	if not ns.Get("nav.arrow") then return false, "disabled" end
 	if Nav.HiddenWithGuide() then return false, "guide-hidden" end
 	if not Nav.GetTarget() then return false, "no-destination" end

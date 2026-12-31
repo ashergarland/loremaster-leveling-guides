@@ -262,7 +262,7 @@ local function filterRows(rows, query, questSearch)
 	local needle = c.Fold(query)
 	for _, r in ipairs(rows) do
 		local ach = lookup("achievement", r.achievement)
-		local hay = r.label .. (r.expansionTitle and (" " .. r.expansionTitle) or "")
+		local hay = r.label .. (r.quest and (" " .. r.quest) or "") .. (r.expansionTitle and (" " .. r.expansionTitle) or "")
 			.. (ach and (" " .. title(ach)) or "") .. (r.achievement and (" " .. r.achievement) or "")
 		if (r.guideId and hits[r.guideId]) or c.Fold(hay):find(needle, 1, true) then filtered[#filtered + 1] = r end
 	end
@@ -275,7 +275,7 @@ local function activeInfo(current)
 	local finished = liveId and e.IsFinished and e.IsFinished()
 	local running = not current.waiting and ((liveId and not finished and (not current.guideId or liveId == current.guideId))
 		or (current.starterActive and current.starter))
-	local guide = lookup("guide", current.guideId or (not finished and liveId))
+	local guide = lookup("guide", current.guideId or (current.parked and current.targetId) or (not finished and liveId))
 	local route = lookup("route", current.routeId)
 	local saved = current.journey
 	local following = running and saved and current.activeMode == "leveling" and current.matchesBookmark
@@ -289,13 +289,14 @@ local function activeInfo(current)
 		title = title(guide) or current.storyTitle or title(route) or (current.starter and current.starter.title),
 	}
 	if co and (running or hasCurrent or saved) then
-		local which = (following or (saved and (not hasCurrent or (running and separate)))) and "leveling" or "current"
+		local returning = separate and (running or current.parked)
+		local which = (following or returning or (saved and not hasCurrent)) and "leveling" or "current"
 		local pick = co.PreviewResume(which)
 		local resumeGuide = lookup("guide", pick.guideId)
 		local nextGuide = lookup("guide", pick.nextGuideId)
-		if running then
-			if separate then info.resume = "Return to Leveling Guide" end
-			if pick.guideId == info.guideId and nextGuide then info.successor = title(nextGuide) end
+		if running or returning then
+			if returning then info.resume = "Return to Leveling Guide" end
+			if running and pick.guideId == info.guideId and nextGuide then info.successor = title(nextGuide) end
 		elseif hasCurrent or saved then
 			info.resume = which == "leveling" and "Resume Leveling Guide"
 				or info.leveling and "Resume Leveling Guide" or "Resume Guide"
@@ -394,12 +395,50 @@ local function chapterRows(z, route, activeId)
 	return filterRows(rows, view.query, true)
 end
 
+local function itineraryRows(info)
+	local c, co, rows = ns.Catalog, ns.Coordinator, {}
+	local zones = library().chapters
+	for i, ref in ipairs(info.route.guides or {}) do
+		local id = ref.guide
+		local def = lookup("guide", id)
+		if def then
+			local ind = c.Indicators(id)
+			local p = ind and ind.completion
+			local state = co.IsDone(id)
+			rows[#rows + 1] = { kind = "chapter", key = id, guideId = id,
+				label = title(def), number = i, total = #info.route.guides,
+				zone = zones[id], coverage = def.coverage, badge = c.Badge(def.coverage), ind = ind,
+				active = info.running and id == info.guideId,
+				complete = state == "finished",
+				status = state == "skipped" and "Skipped" or knownProgress(p) and ("%d/%d"):format(p.done, p.total)
+					or state == "finished" and "Done" or p and p.total > 0 and "Unknown" or nil }
+		end
+	end
+	return filterRows(rows, view.query, true)
+end
+
 function Browser.Rows(info)
 	if view.tab == "routes" then return {} end
+	if view.steps then
+		local co = ns.Coordinator
+		local rows = co and co.PreviewSteps and co.PreviewSteps(view.steps.guideId) or {}
+		for _, row in ipairs(rows) do row.kind = "step" end
+		return filterRows(rows, view.query)
+	end
 	if view.tab == "current" then
 		info = info or activeInfo(currentGuide())
+		if info.route then return itineraryRows(info) end
 		local z = info.zone
-		if not z then return {} end
+		if not z then
+			local def, c = info.guide, ns.Catalog
+			if not def then return {} end
+			local ind = c.Indicators(info.guideId)
+			local p = ind and ind.completion
+			return filterRows({ { kind = "chapter", key = info.guideId, guideId = info.guideId, label = title(def),
+				number = 1, total = 1, active = info.running, ind = ind, badge = c.Badge(def.coverage),
+				status = knownProgress(p) and ("%d/%d"):format(p.done, p.total),
+				complete = knownProgress(p) and p.state == "complete" } }, view.query, true)
+		end
 		local rows = chapterRows(z, info.route or z.route, info.running and info.guideId)
 		if z.route and view.query == "" then table.insert(rows, 1, zoneRow(z)) end
 		return rows
@@ -444,13 +483,18 @@ local function chapterPreview(r, info, current)
 	local c, co = ns.Catalog, ns.Coordinator
 	local def, ind = lookup("guide", r.guideId), r.ind
 	local mode = def and (def.mode or (def.modes and #def.modes == 1 and def.modes[1])) or "loremaster"
-	local p = { scope = ("%s / Chapter %d of %d"):format(r.zone.label, r.number, r.total),
+	local p = { scope = ("%s / Chapter %d of %d"):format(r.zone and r.zone.label or "Guide", r.number, r.total),
 		label = r.label, action = "Play Chapter Only", mode = mode, stop = "Stops at the end of this chapter.",
-		warband = achievementStatus(r.zone.id),
+		warband = achievementStatus(r.zone and r.zone.id), steps = def ~= nil and co and co.PreviewSteps ~= nil,
 		progress = ind and ind.completion, personal = progressText(ind and ind.completion, "quests"),
 		notes = coverageNote(r.badge) }
 	if current.journey then p.stop = p.stop .. " Your leveling guide stays saved." end
 	if not def then p.action, p.detail = nil, "No playable chapter is mapped yet." return p end
+	if not r.zone then
+		p.action, p.stop = nil, nil
+		p.next, p.detail = active and info.next or "Guide details", active and info.instruction or nil
+		return p
+	end
 	if active and not current.routeId and not current.storyTitle then p.action = nil end
 	local ok, why = c.Startable(r.zone.expansion, r.coverage)
 	local pick = mode == "loremaster" and ok and co and co.PickGuide(r.guideId, mode)
@@ -462,7 +506,9 @@ local function chapterPreview(r, info, current)
 		p.next, p.detail = firstAction(ind and ind.firstGoal)
 		if not p.detail then p.next, p.detail = "First unfinished step", "Open the chapter to see the next quest or travel step." end
 	end
-	if not pick or not pick.guideId then
+	if pick and pick.parked then
+		p.next, p.detail = "Guide paused", "Open this chapter to revisit skipped quests."
+	elseif not pick or not pick.guideId then
 		p.disabled = (pick and pick.reason) or why or (mode ~= "loremaster" and "This chapter is part of a leveling guide.") or "Guide unavailable."
 		if not active then
 			p.next, p.detail = pick and pick.complete and "Chapter complete" or "Cannot start yet", p.disabled
@@ -496,6 +542,7 @@ local function routePreview(r, current)
 	else
 		p.action = z.whole and "Start Loremaster" or r.earned == true and "Play Zone Story" or "Play Zone Only"
 		if nextGuide then p.next, p.detail = "Start at", title(nextGuide)
+		elseif pick and pick.parked then p.next, p.detail = "Guide paused", "Open this guide to revisit skipped quests."
 		else
 			p.disabled = (pick and pick.reason) or "Guide unavailable."
 			p.next, p.detail = "Cannot start yet", p.disabled
@@ -523,6 +570,7 @@ local function setQuery(text)
 end
 
 local function navigate(region, zone, selected, regions)
+	view.steps = nil
 	view.region, view.zone, view.regions = region, zone, regions
 	setQuery("")
 	view.selectedKey = selected
@@ -538,12 +586,27 @@ end
 function Browser.SetTab(tab)
 	if not aliases[tab] then return false end
 	view.tab, view.zone, view.regions, view.story, view.resumeError = aliases[tab], nil, nil, nil, nil
-	view.storyPage = nil
+	view.storyPage, view.steps = nil, nil
 	setQuery("")
 	if view.tab == "achievements" then view.selectedKey = view.regionSelections[view.region] end
 	if frame then frame.box:ClearFocus() end
 	Browser.Refresh()
 	return true
+end
+
+local function toggleSteps()
+	local parent = view.steps
+	local r = view.selected
+	if not parent and (not r or r.kind ~= "chapter" or not view.preview.steps) then return end
+	if parent then
+		view.steps = nil
+		setQuery(parent.query)
+		view.selectedKey = parent.key
+	else
+		view.steps = { guideId = r.guideId, key = r.key, query = view.query, label = r.label }
+		setQuery("")
+	end
+	Browser.Refresh(true)
 end
 
 function Browser.Activate(r)
@@ -807,7 +870,8 @@ function Browser.Refresh(reveal)
 	f.hero.detail:SetWidth(headerWidth)
 	f.hero.title:SetText(lore and "Browse Loremaster" or info.title or (info.finished and "Guide complete" or "Choose a guide"))
 	f.hero.detail:SetText(view.resumeError or (lore and "Choose a whole achievement, a zone, or a single chapter." or preview
-		or (info.running and "Currently following" or current.waiting and "Waiting to continue" or info.resume and "Saved guide" or "")
+		or (info.running and "Currently following" or current.parked and "Guide paused"
+			or current.waiting and "Waiting to continue" or info.resume and "Saved guide" or "")
 			.. (info.zone and ("  |  " .. info.zone.label) or "")
 			.. (info.successor and ("  |  Next: " .. info.successor) or "")
 		))
@@ -851,17 +915,21 @@ function Browser.Refresh(reveal)
 			paint(b, b.active or "panel")
 		end
 	end
+	local steps = view.steps
 	local chapterView = not lore or zone ~= nil
-	f.listTitle:SetShown(not lore)
-	f.listTitle:SetText(info.zone and info.zone.label or "Guide chapters")
-	f.crumbs:SetShown(lore)
-	if lore then refreshCrumbs(f, group, zone) end
-	f.hint:SetText(chapterView and "Search chapters or quest ID" or choosing and "Find a region" or "Find an achievement or zone")
+	f.listTitle:SetShown(not lore or steps ~= nil)
+	f.listTitle:SetText(steps and "Chapter steps" or info.route and "Guide chapters" or info.zone and info.zone.label or "Guide chapters")
+	f.crumbs:SetShown(lore and not steps)
+	if lore and not steps then refreshCrumbs(f, group, zone) end
+	f.hint:SetText(steps and "Search steps or quest ID" or chapterView and "Search chapters or quest ID"
+		or choosing and "Find a region" or "Find an achievement or zone")
 	f.hint:SetShown(f.box:GetText() == "")
 	f.prev:SetShown(view.scroll > 0)
 	f.more:SetShown(view.scroll < maxScroll)
 
-	local p = choosing and { scope = "Browse by region", label = selected and selected.label or "No matches",
+	local p = steps and { scope = steps.label, label = selected and selected.label or "No matches",
+			next = selected and selected.status, detail = selected and (selected.detail or selected.status) or "Try a different search." }
+		or choosing and { scope = "Browse by region", label = selected and selected.label or "No matches",
 			warband = selected and selected.credit,
 			detail = selected and "Choose a region from the list to see its achievements and zones." or "Try a different search." }
 		or selected and (selected.kind == "chapter" and chapterPreview(selected, info, current) or routePreview(selected, current))
@@ -891,6 +959,8 @@ function Browser.Refresh(reveal)
 	f.start.text:SetText(p.action or "")
 	enabled(f.start, p.action ~= nil and not p.disabled)
 	f.chapters:SetShown(p.chapters == true)
+	f.steps.text:SetText(steps and "Back to Chapters" or "Browse Steps")
+	f.steps:SetShown(steps ~= nil or p.steps == true)
 end
 
 local function landscape(card, height, inset)
@@ -1194,6 +1264,8 @@ local function build()
 		end
 	end)
 	f.chapters:SetPoint("BOTTOMRIGHT", info, "BOTTOMRIGHT", -16, 6)
+	f.steps = button(info, "Browse Steps", 138, 29, toggleSteps)
+	f.steps:SetPoint("BOTTOMRIGHT", info, "BOTTOMRIGHT", -16, 6)
 	f.welcome = buildCards(f)
 
 	local special = rawget(_G, "UISpecialFrames")

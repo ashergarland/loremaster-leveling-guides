@@ -1,8 +1,7 @@
 -- Loremaster Leveling Guides UI: the step list. A compact list of the guide's steps under the panel
 -- (state mark, number, title), paged with the mouse wheel. It reads ns.Engine at call time
 -- (GetStepCount, GetStepView, GetStepIndex) and shows nothing without one. A right-click on
--- a row skips or restores that step through Engine.SkipStep / Engine.Unskip; nothing else
--- is clickable, and the list never moves the player or the route.
+-- a row skips or restores that step. The Coordinator owns chapter changes.
 --
 --   UI.StepList.Toggle() / Show() / Hide() / IsShown() / Refresh() / Anchor()
 
@@ -20,6 +19,22 @@ local frame
 local rows = {}
 local offset = 0
 local wanted = false
+
+function SL.Frame() return frame end
+
+local function locked()
+	return UI.InCombat() and UI.QuestItemsPinned()
+end
+
+local function changeChapter(action)
+	if locked() then return end
+	local co = ns.Coordinator
+	if not co or not co[action] then return end
+	local ok, why = co[action]()
+	if ok then SL.Hide() elseif why then ns.Print(why) end
+end
+
+function SL.Revisit() changeChapter("Revisit") end
 
 local function stepCount()
 	local n = UI.EngineCall("GetStepCount")
@@ -56,12 +71,23 @@ local function build()
 		row.label:SetPoint("LEFT", row.num, "RIGHT", 6, 0)
 		row.label:SetPoint("RIGHT", row, "RIGHT", -4, 0)
 		row:SetScript("OnClick", function(self)
-			if not self.step then return end
-			if self.skippedManual then UI.EngineCall("Unskip", self.step) else UI.EngineCall("SkipStep", self.step) end
+			if locked() or not self.step or self.deferred then return end
+			if self.skipped == "manual" then UI.EngineCall("Unskip", self.step) else UI.EngineCall("SkipStep", self.step) end
 			UI.Refresh()
+		end)
+		UI.Tooltip(row, function(self)
+			if self.deferred then return ns.L["Use Revisit skipped to restore this quest."] end
+			if self.skipped == "manual" then return ns.L["Right-click to undo this skip."] end
+			if self.step and UI.EngineCall("CanSkipStep", self.step) then return ns.L["Right-click to skip this quest."] end
 		end)
 		rows[i] = row
 	end
+	frame.chapter = UI.Button(frame, 120, 22, ns.L["Skip chapter"], function() changeChapter("Next") end)
+	frame.chapter:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 8)
+	UI.Tooltip(frame.chapter, ns.L["Set aside this chapter without completing it."])
+	frame.revisit = UI.Button(frame, 140, 22, ns.L["Revisit skipped"], SL.Revisit)
+	frame.revisit:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 8)
+	UI.Tooltip(frame.revisit, ns.L["Restore the first chapter with skipped quests."])
 	frame:SetScript("OnMouseWheel", function(_, delta)
 		local max = math.max(0, stepCount() - VISIBLE)
 		offset = math.max(0, math.min(max, offset - delta * 3))
@@ -89,6 +115,14 @@ function SL.Refresh()
 	local current = UI.EngineCall("GetStepIndex")
 	local focus = UI.EngineCall("GetNearbyFocus")
 	local guide = UI.EngineCall("GetGuide")
+	if not guide then SL.Hide() return end
+	local co = ns.Coordinator
+	local chapter = co and co.CanSkipChapter and co.CanSkipChapter()
+	local revisit = co and co.SkippedChapter and co.SkippedChapter()
+	frame.chapter:SetShown(not not chapter)
+	frame.revisit:SetShown(not not revisit)
+	frame:SetHeight(math.min(total, VISIBLE) * ROW_H + 34 + ((chapter or revisit) and 30 or 0))
+	offset = math.min(offset, math.max(0, total - VISIBLE))
 	local title = guide and guide.title or ns.L["Steps"]
 	frame.heading:SetText(guide and guide.zoneName and (guide.zoneName .. " > " .. title) or title)
 	for i = 1, VISIBLE do
@@ -97,8 +131,8 @@ function SL.Refresh()
 		local view = index <= total and UI.EngineCall("GetStepView", index) or nil
 		if type(view) == "table" then
 			local kind = view.skipped and "skipped" or view.state or "open"
-			row.step, row.skippedManual = index, view.skipped == "manual"
-			local path = Theme.Media("UI\\" .. (MARK[view.state] or (view.skipped and "skip") or "circle"))
+			row.step, row.skipped, row.deferred = index, view.skipped, view.deferred
+			local path = Theme.Media("UI\\" .. (view.skipped == "manual" and "skip" or MARK[view.state] or "circle"))
 			row.mark:SetTexture(path or ns.Media.Fallback("white"))
 			row.mark:SetVertexColor(Theme.Color(MARK_COLOR[kind] or "textMuted"))
 			row.num:SetText(tostring(index))
@@ -135,6 +169,8 @@ end
 function SL.IsShown()
 	return frame ~= nil and frame:IsShown() and true or false
 end
+
+ns.On(ns.MSG.GUIDE_CHANGED, SL.Hide, SL)
 
 -- The list follows the panel: hidden with it, back with it.
 ns.On(ns.MSG.HIDDEN_CHANGED, function()

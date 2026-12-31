@@ -13,7 +13,7 @@
 --   Theme.VerbIcon(t) -> path | nil                  goal type to its verb glyph
 --   Theme.Window / Theme.Art / Theme.Trim           resizable Retail artwork
 --   Theme.Pixel(frame) -> one physical pixel in frame units
---   Theme.Repaint(fn) / Theme.SetScheme(name)        repaint listeners and the scheme setting
+--   Theme.Repaint(fn) / Theme.SetScheme(name)        repaint listeners; the theme is saved per character
 --   Theme.GroundAlpha() -> number, Theme.SCHEMES, Theme.ROLES, Theme.SHARED
 
 local _, ns = ...
@@ -64,7 +64,7 @@ local SCHEMES = {
 	Ghostlight = {
 		bg = "14111a", panel = "201b2c", panelAlt = "382950", footer = "161120",
 		text = "fffaff", textDim = "e7deff", textMuted = "c7bbdc", accent = "d6aaff",
-		quest = "dab5ff", npc = "abceff", place = "f5c4ff", arrow = "c584ff", arrowNear = "78f9ff",
+		quest = "dab5ff", npc = "abceff", place = "f5c4ff", arrow = "c584ff", arrowNear = "ecd6ff",
 	},
 }
 for _, scheme in pairs(SCHEMES) do
@@ -95,7 +95,17 @@ Theme.DEFAULT_ACCENT = SCHEMES[DEFAULT_SCHEME].accent
 
 local listeners = {}
 
+-- The theme is this character's own choice. A character that has never chosen
+-- shows the account's ui.scheme (the shared choice before themes were per character).
+local function characterDB()
+	local sv = ns.SavedVars
+	return sv and sv.CharDB and sv.CharDB() or nil
+end
+
 local function schemeName()
+	local db = characterDB()
+	local own = db and type(db.appearance) == "table" and db.appearance.scheme
+	if type(own) == "string" and SCHEMES[own] then return own end
 	local name = ns.Get and ns.Get("ui.scheme") or nil
 	if type(name) == "string" and SCHEMES[name] then return name end
 	return DEFAULT_SCHEME
@@ -109,10 +119,8 @@ function Theme.Accent()
 	return a[1], a[2], a[3]
 end
 
+-- Every theme shares the 3D arrow; only its colours change.
 function Theme.SkinArrowStyle()
-	local name = schemeName()
-	if name == "Ghostlight" then return "flat" end
-	if name == "Moonwell" then return "halo" end
 	return "3d"
 end
 
@@ -285,7 +293,13 @@ end, Theme)
 
 function Theme.SetScheme(name)
 	if not SCHEMES[name] then ns.Debug("Unknown UI theme", name) return false end
-	return ns.Set("ui.scheme", name)
+	local db = characterDB()
+	if not db then return false end
+	if type(db.appearance) ~= "table" then db.appearance = {} end
+	local before = schemeName()
+	db.appearance.scheme = name
+	if before ~= name then ns.Fire(ns.MSG.SETTING_CHANGED, "ui.scheme", name, "character") end
+	return true
 end
 
 ns.RegisterMigration("retail-guide-skins", function(settings)

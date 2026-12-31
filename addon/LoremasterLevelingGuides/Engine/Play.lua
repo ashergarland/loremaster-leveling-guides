@@ -304,9 +304,29 @@ function Engine.ToggleGoal(stepIndex, goalIndex)
 	return gs.ticks[key] == true
 end
 
-function Engine.SkipStep(index)
+function Engine.CanSkipStep(index)
 	local rec = P.record(index)
-	if not rec or not rec.required or rec.done then return false end
+	if not rec or not rec.required or rec.done or rec.skipped or rec.shrine or P.guide.starterOpening then return false end
+	local step = P.guide.steps[index]
+	return P.canSkipPickup(P.guideId, step, P.questPickup(step))
+end
+
+function Engine.CanSkipChapter()
+	if not P.guide or not P.guide.chapterKey or P.guide.starterOpening then return false end
+	local open = false
+	for i = 1, #P.guide.steps do
+		local rec = P.record(i)
+		if rec.required and not rec.done and not rec.skipped then
+			if not Engine.CanSkipStep(i) then return false end
+			open = true
+		end
+	end
+	return open
+end
+
+function Engine.SkipStep(index)
+	if not Engine.CanSkipStep(index) then return false end
+	local rec = P.record(index)
 	P.gstate(P.guideId).manual[rec.key] = true
 	Engine.Refresh()
 	return true
@@ -339,22 +359,49 @@ function Engine.SkipQuest(questId, on)
 	if not P.guide or type(questId) ~= "number" then return false end
 	local gs = P.gstate(P.guideId)
 	local value = on ~= false
+	if value and ns.Compat.IsCampaignQuest(questId) ~= false then return false end
+	local keys = {}
 	for i, step in ipairs(P.guide.steps) do
 		for _, goal in ipairs(step.goals or {}) do
 			if goal.quest == questId then
-				gs.manual[P.stepKey(step, i)] = value or nil
+				if value and P.guide.chapterKey and not Engine.CanSkipStep(i) then return false end
+				keys[#keys + 1] = P.stepKey(step, i)
 				break
 			end
 		end
 	end
+	if P.guide.chapterKey and #keys == 0 then return false end
+	for _, key in ipairs(keys) do gs.manual[key] = value or nil end
 	gs.skipq[questId] = value or nil
 	Engine.Refresh()
 	return true
 end
 
 function Engine.IsQuestSkipped(questId)
-	if not P.guide then return false end
-	return P.gstate(P.guideId).skipq[questId] == true and ns.QuestState.IsCompleted(questId) ~= true
+	local cache = P.evaluate()
+	if not cache then return false end
+	local ctx = cache.ctx
+	return (ctx.skips and ctx.skips[questId] ~= nil) or
+		(ctx.gs.skipq[questId] == true and ns.QuestState.IsCompleted(questId) ~= true)
+end
+
+function Engine.IsDeferred()
+	return P.guide ~= nil and P.evaluate().deferred == true
+end
+
+function Engine.CurrentSkips()
+	local cache = P.evaluate()
+	return cache and cache.ctx.skips
+end
+
+-- Prepare one chapter for a transactional recheck, without touching ticks,
+-- latches or the active run. Restore its choices if the selection is refused.
+function Engine.ReopenSkips(id)
+	local gs = P.store().g[id]
+	if not gs then return end
+	local manual, quests = gs.manual, gs.skipq
+	gs.manual, gs.skipq = {}, {}
+	return function() gs.manual, gs.skipq = manual, quests end
 end
 
 -- Forget ticks, skips, latches and the finish of a guide (default the current

@@ -26,7 +26,7 @@ ns.RegisterDefaults("ui", { shown = true, locked = false, combat = "show", width
 
 local frame, inCombat, targetHolder, targetVisibility, dragging
 local targetRows, MAX_TARGETS = {}, 6
-local rows, tabs = {}, {}
+local rows, tabs, itemRows = {}, {}, {}
 local state = { index = nil, view = nil, levels = {} }
 
 local SKIPPED = {
@@ -293,6 +293,24 @@ local function makeRow(parent, i)
 	return row
 end
 
+-- A quest's usable item belongs to the quest, not to one objective. The secure
+-- button is placed over `icon`; the icon stays as a stand-in while it cannot be.
+local ITEM_H = 32
+local function makeItemRow(parent, i)
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetSize(WIDTH - 2 * PAD, ITEM_H)
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(ITEM_H - 4, ITEM_H - 4)
+	row.icon:SetPoint("LEFT", row, "LEFT", 9, 0)
+	row.icon:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+	row.label = UI.Text(row, "goal", "text")
+	row.label:SetPoint("LEFT", row.icon, "RIGHT", 7, 0)
+	row.label:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+	row.label:SetWordWrap(false)
+	itemRows[i] = row
+	return row
+end
+
 local function makeTab(parent, i)
 	local tab = UI.Button(parent, 80, 20, "", function(self)
 		if self.tabId ~= nil then
@@ -407,13 +425,23 @@ function GF.Build()
 		local index = state.index
 		if not index then return end
 		local view = state.view
+		if view and view.deferred then return end
 		if view and view.skipped == "manual" then UI.EngineCall("Unskip", index) else UI.EngineCall("SkipStep", index) end
 		GF.Refresh()
+	end)
+	tooltip(frame.skip, function()
+		if state.view and state.view.skipped == "manual" then return L("Restore this step.") end
+		if frame.skip:IsEnabled() then return L("Skip this quest and any quests that require it.") end
+		return L("This step is required or its quest type is unknown.")
 	end)
 	frame.steps = UI.Button(frame, 90, 22, L("Steps"), function()
 		local SL = UI.StepList
 		if SL and SL.Toggle then SL.Toggle() end
 	end)
+	frame.revisit = UI.Button(frame, 140, 22, L("Revisit skipped"), function()
+		if not pinned() and UI.StepList then UI.StepList.Revisit() end
+	end)
+	frame.revisit:Hide()
 
 	ns.DragWindow(header, frame, {
 		locked = function() return pinned() or ns.Get("ui.locked") == true end,
@@ -596,6 +624,7 @@ local function hideCard()
 	frame.note:Hide()
 	frame.reason:Hide()
 	for _, row in ipairs(rows) do row:Hide() end
+	for _, row in ipairs(itemRows) do row.itemQuest = nil row:Hide() end
 	frame.skip:Hide()
 	frame.steps:Hide()
 end
@@ -673,6 +702,7 @@ function GF.Refresh()
 	if compact then frame.highlight:Hide() end
 	local top = compact and 56 or 84
 	frame.approachIcon:Hide()
+	frame.revisit:Hide()
 
 	if type(view) ~= "table" then
 		hideCard()
@@ -707,7 +737,12 @@ function GF.Refresh()
 		frame.empty:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -top)
 		frame.empty:SetWidth(width - 2 * PAD)
 		local text = L("No guide")
-		if guide then
+		local co = ns.Coordinator
+		local selection = not guide and co and co.Current and co.Current()
+		if selection and selection.parked then
+			frame.title:SetText(L("Guide paused"))
+			text = selection.blockers[1].reasons[1]
+		elseif guide then
 			text = UI.EngineCall("IsFinished") and L("Guide complete") or L("No active step")
 		elseif starter then
 			frame.title:SetText(clip(starter.title or L("Starter quests"), 40))
@@ -715,10 +750,11 @@ function GF.Refresh()
 		end
 		local height = instructionHeight(frame.empty, text, 24)
 		frame.empty:Show()
-		frame.steps:ClearAllPoints()
-		frame.steps:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -(top + height + 6))
-		UI.SetEnabled(frame.steps, false)
-		frame.steps:Show()
+		local button = selection and selection.parked and frame.revisit or frame.steps
+		button:ClearAllPoints()
+		button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -(top + height + 6))
+		UI.SetEnabled(button, button == frame.revisit)
+		button:Show()
 		frame:SetHeight(top + height + 28 + PAD)
 		syncTarget()
 		return
@@ -776,6 +812,30 @@ function GF.Refresh()
 			end
 		end
 	end
+	local items, itemSeen = 0, {}
+	for _, goal in ipairs(visible) do
+		local quest = quests[goal]
+		if quest and not itemSeen[quest] then
+			itemSeen[quest] = true
+			local id, icon, _, _, name = ns.Compat.QuestItem(quest)
+			if id then
+				items = items + 1
+				local row = itemRows[items] or makeItemRow(frame, items)
+				row.itemQuest = quest
+				row:ClearAllPoints()
+				row:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+				row:SetWidth(width - 2 * PAD)
+				row.icon:SetTexture(icon)
+				row.label:SetText(name or L("Quest item"))
+				row:Show()
+				y = y + ITEM_H + 2
+			end
+		end
+	end
+	for i = items + 1, #itemRows do
+		itemRows[i].itemQuest = nil
+		itemRows[i]:Hide()
+	end
 	local note = clip(view.note, NOTE_MAX)
 	frame.tip:Hide()
 	if hunt and note and note ~= "" then
@@ -827,7 +887,6 @@ function GF.Refresh()
 	for i = 1, math.max(#visible, #rows) do
 		if not rows[i] then makeRow(frame, i) end
 		local row, goal = rows[i], visible[i]
-		row.itemQuest = quests[goal]
 		if goal then
 			row.parentIndex, row.taskIndex = parents[goal], tasks[goal]
 			row.parentQuest, row.goalText = view.goals[row.parentIndex].quest, goal.text
@@ -924,14 +983,15 @@ function GF.Refresh()
 	frame.skip:ClearAllPoints()
 	frame.skip:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
 	frame.skip.label:SetText(skipped == "manual" and L("Undo skip") or L("Skip step"))
-	UI.SetEnabled(frame.skip, (not skipped and view.state ~= "done") or skipped == "manual")
+	local canSkip = ns.Engine and (not ns.Engine.CanSkipStep or UI.EngineCall("CanSkipStep", index))
+	UI.SetEnabled(frame.skip, (not skipped and view.state ~= "done" and canSkip) or skipped == "manual" and not view.deferred)
 	frame.skip:SetShown(not focus)
 	frame.steps:ClearAllPoints()
 	frame.steps:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
 	UI.SetEnabled(frame.steps, UI.StepList ~= nil)
 	frame.steps:Show()
 	frame:SetHeight(y + 22 + PAD)
-	if not inCombat and not dragging then UI.SyncQuestItems(rows, frame.nearby) end
+	if not inCombat and not dragging then UI.SyncQuestItems(itemRows, frame.nearby) end
 
 	local SL = UI.StepList
 	if SL and SL.Anchor then SL.Anchor() end
@@ -992,7 +1052,7 @@ local function updateItems()
 	ns.After(0, function()
 		itemUpdatePending = nil
 		if pinned() then UI.UpdateItemCooldowns()
-		elseif GF.IsShown() and state.index and not inCombat and not dragging then UI.SyncQuestItems(rows, frame.nearby) end
+		elseif GF.IsShown() and state.index and not inCombat and not dragging then UI.Refresh() end
 	end)
 end
 ns.On(MSG.QUEST_STATE, updateItems, GF)

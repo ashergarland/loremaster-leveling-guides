@@ -1710,10 +1710,10 @@ local function recoveryPair(primary, recovery)
 	end
 end
 
-local function personal(def)
+local function personal(def, skips)
 	local work = { turnins = {}, accepts = {}, actions = {} }
 	local done, unknown, total = 0, 0, 0
-	local first
+	local first, deferred
 	local co = ns.Coordinator
 	local steps = def and def.steps or {}
 	local trip, startsAtChromie = Catalog.IsChromieTrip(def)
@@ -1735,6 +1735,7 @@ local function personal(def)
 		local matches = applies(step.only)
 		if enabled and matches ~= false and (other or not alternativeTaken(step)) then
 			if matches == nil then work.unverified = true end
+			local skipped = skips and ns.Engine.StepSkip(skips, def, step)
 			for _, goal in ipairs(step.goals or {}) do
 				local relevant = applies(goal.only)
 				if not goal.optional and goal.t ~= "note" and goal.t ~= "achieve" and relevant ~= false then
@@ -1750,7 +1751,9 @@ local function personal(def)
 						elseif goal.t == "accept" then
 							work.accepts[q] = true
 						end
-						if not completed and not first then
+						if not completed and not first and skipped then
+							deferred = true
+						elseif not completed and not first then
 							first = true
 							if matches == true and relevant == true and completed == false then work.firstGoal = goal end
 							if goal.t == "accept" and not questActive(q) then work.requires = goal.requires end
@@ -1770,6 +1773,8 @@ local function personal(def)
 		if not work.turnins[q] and not questDone(q) then work.unverified = true end
 	end
 	work.completion = finish(done, total, unknown, "character")
+	-- Skip only for selection. All required turn-ins remain in completion.
+	work.deferred = deferred and not first and not work.unverified
 	-- A standalone Chromie visit has no persistent action receipt: the
 	-- current timeline is its only completion signal.
 	local visit = trip and startsAtChromie and #steps == 1
@@ -1795,10 +1800,10 @@ local function warbandCompletion(def, rec)
 	return finish(done, #refs, unknown, "account")
 end
 
-function Catalog.Personal(guideId)
+function Catalog.Personal(guideId, skips)
 	local rec = ix().guides[guideId]
 	local def = guideDef(guideId)
-	local work = personal(def)
+	local work = personal(def, skips)
 	local eligibility = (def and def.eligibility) or (rec and rec.eligibility)
 	local requires = work.requires
 	if def and guideId:match("/connector/start%-core%-goblin%-isles$") then

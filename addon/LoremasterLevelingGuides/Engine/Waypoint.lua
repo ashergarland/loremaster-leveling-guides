@@ -154,7 +154,8 @@ function P.actionWaypoint(rec, step, i, audit)
 				if not authored or gs.multiple or (map and map ~= goal.map) then
 					if audit then audit.lookupMap = map end
 					local point = ns.Compat.NextQuestWaypoint(goal.quest, map, audit)
-					if not point and goal.t == "turnin" and not task and not departure then
+					-- The world map's own quest marker: the objective area while working, the "?" once ready.
+					if not point and (task or goal.t == "turnin") and not departure then
 						point = ns.Compat.QuestMapPin(goal.quest, map, audit)
 					end
 					if audit and point then

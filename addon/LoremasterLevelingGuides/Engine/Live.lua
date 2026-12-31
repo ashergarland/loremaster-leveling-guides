@@ -69,6 +69,130 @@ function Engine.EvalRequires(expr)
 	return eval(expr, 1)
 end
 
+-- Only a single, ordinary quest can be set aside. A chapter can also carry
+-- required travel, introduction steps or several different obligations.
+function P.questPickup(step)
+	local a = step.goals[1]
+	if step.connector or not step.key or not a or a.t ~= "accept" or not a.quest or a.optional then return end
+	local finish
+	for _, goal in ipairs(step.goals) do
+		if not goal.optional and goal.t ~= "note" and goal.t ~= "achieve" then
+			if goal.quest ~= a.quest then return end
+			if goal.t == "turnin" then finish = true end
+		end
+	end
+	if finish then return a end
+end
+
+function P.canSkipPickup(id, step, goal)
+	return goal ~= nil and Engine.Matches(step.only) == true and Engine.Matches(goal.only) == true
+		and (not step.optionalGroup or P.groupEnabled(id, step.optionalGroup))
+		and (not step.when or P.whenHolds(step.when) == true)
+		and Compat.IsCampaignQuest(goal.quest) == false and QS.IsCompleted(goal.quest) == false
+end
+
+-- This is a reason to defer a pickup, not an eligibility result. A skipped
+-- leaf has to be personally unmet. Every alternative must depend on a skip.
+local function dependsOnSkip(req, skipped, depth)
+	if type(req) ~= "table" or depth > MAX_DEPTH then return false end
+	if req.quest then return skipped[req.quest] and quest(req) == false end
+	local children = req.all or req.any
+	if type(children) ~= "table" or #children == 0 then return false end
+	for _, child in ipairs(children) do
+		local blocked = dependsOnSkip(child, skipped, depth + 1)
+		if req.all and blocked then return true end
+		if req.any and not blocked then return false end
+	end
+	return req.any ~= nil
+end
+
+-- Index only the selected itinerary, lazily on its first skip. Cache the
+-- authored edges, never their answers. Multiple registrations are alternatives.
+local function indexSkips(scope, guides)
+	local after, starts = {}, {}
+	local function link(q, req, depth)
+		if type(req) ~= "table" or depth > MAX_DEPTH then return end
+		if req.quest then
+			after[req.quest] = after[req.quest] or {}
+			after[req.quest][q] = true
+		else
+			local children = req.all or req.any
+			if type(children) ~= "table" then return end
+			for _, child in ipairs(children) do link(q, child, depth + 1) end
+		end
+	end
+	for _, id in ipairs(scope.ids) do
+		local def = guides.Get(id)
+		if def and def.chapterKey then
+			for _, step in ipairs(def.steps) do
+				local a = P.questPickup(step)
+				if a then
+					local q = a.quest
+					starts[q] = starts[q] or {}
+					table.insert(starts[q], { id = id, step = step, goal = a })
+					link(q, a.requires, 1)
+				end
+			end
+		end
+	end
+	scope.after, scope.starts = after, starts
+end
+
+local function dependent(rows, skipped)
+	for _, row in ipairs(rows) do
+		if not dependsOnSkip(row.goal.requires, skipped, 1) or not P.canSkipPickup(row.id, row.step, row.goal) then
+			return false
+		end
+	end
+	local q = rows[1].goal.quest
+	return QS.IsOnQuest(q) == false and QS.ReadyForTurnIn(q) == false
+end
+
+-- Manual step keys and chapter choices are the only roots. Each quest enters
+-- the queue at most once, including on out-of-order or cyclic dependencies.
+function Engine.SkipPlan(scope)
+	local saved, guides = P.store().g, P.guides()
+	if not scope or not guides or not guides.Get then return end
+	local skipped, queue = {}, {}
+	for _, id in ipairs(scope.ids) do
+		local gs = saved[id]
+		local chapter = scope.skipped and scope.skipped[id]
+		if chapter or gs and gs.manual and next(gs.manual) then
+			local def = guides.Get(id)
+			if def and def.chapterKey then
+				for _, step in ipairs(def.steps) do
+					if chapter or gs.manual[step.key] then
+						local goal = P.questPickup(step)
+						if P.canSkipPickup(id, step, goal) and not skipped[goal.quest] then
+							skipped.first = skipped.first or id
+							skipped[goal.quest] = "manual"
+							queue[#queue + 1] = goal.quest
+						end
+					end
+				end
+			end
+		end
+	end
+	if not skipped.first then return end
+	if not scope.after then indexSkips(scope, guides) end
+	local i = 1
+	while i <= #queue do
+		for q in pairs(scope.after[queue[i]] or {}) do
+			if not skipped[q] and dependent(scope.starts[q], skipped) then
+				skipped[q], queue[#queue + 1] = "dependency", q
+			end
+		end
+		i = i + 1
+	end
+	return skipped
+end
+
+function Engine.StepSkip(skips, def, step)
+	if not skips or not def.chapterKey then return end
+	local goal = P.questPickup(step)
+	return goal and skips[goal.quest]
+end
+
 local reputationNames = {
 	[922] = "Tranquillien", [932] = "The Aldor", [941] = "The Mag'har",
 	[970] = "Sporeggar", [978] = "Kurenai", [1015] = "Netherwing", [1119] = "The Sons of Hodir",

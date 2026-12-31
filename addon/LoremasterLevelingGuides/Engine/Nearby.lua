@@ -49,7 +49,7 @@ local function action(cache, i, batch, step, rec, external)
 			-- instructions and special hand-in overrides out of grouping.
 			local taskStop = gs.interaction and gs.interaction.t == "complete" and gs.objectiveIndex and gs.tasks
 			if not q or gs.unknown or gs.blocked or gs.manual or gs.tracker or gs.entrance
-				or (gs.interaction and not taskStop) or cache.ctx.gs.skipq[q]
+				or (gs.interaction and not taskStop) or cache.ctx.gs.skipq[q] or E.IsQuestSkipped(q)
 				or (goal.only and E.Matches(goal.only) ~= true) then return end
 			local kind = (gs.objective or goal.oi) and "complete" or goal.t
 			if kind == "accept" then
