@@ -158,6 +158,23 @@ function Warband.DisplayProgress(achievementId)
 	return false, done, count
 end
 
+-- The achievement pane's criteria list, names included, for display only.
+-- Storylines the client reports without a criteria ID still appear here.
+function Warband.DisplayCriteria(achievementId)
+	if not isId(achievementId) or not Api.Has("GetAchievementCriteriaInfo") then return nil end
+	local ok, count = Api.Call("GetAchievementNumCriteria", achievementId)
+	count = ok and Read.integer(count, 0) or nil
+	if count == nil or count > MAX_CRITERIA then return nil end
+	local out = {}
+	for i = 1, count do
+		local valid, name, kind, completed, _, _, _, _, assetId, _, criteriaId = Api.Call("GetAchievementCriteriaInfo", achievementId, i)
+		if not valid then return nil end
+		out[i] = { name = Read.string(name), type = Read.integer(kind, 0), completed = Read.boolean(completed) == true,
+			assetId = Read.integer(assetId, 0), criteriaId = Read.id(criteriaId) }
+	end
+	return out
+end
+
 function Warband.GetCriterion(achievementId, criteriaId)
 	if not isId(achievementId) or not isId(criteriaId) then return nil end
 	return criterionRecord(criteriaId, Api.Call("GetAchievementCriteriaInfoByID", achievementId, criteriaId))

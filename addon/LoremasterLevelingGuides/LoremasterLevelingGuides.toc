@@ -2,7 +2,7 @@
 ## Title: Loremaster Leveling Guides
 ## Notes: Level through the story. Earn Loremaster along the way. Follow step-by-step quest directions or finish the chapters you're missing.
 ## Author: Xiv Viacrucis
-## Version: 0.1.76
+## Version: 0.1.89
 ## SavedVariables: LoremasterLevelingGuidesDB
 ## SavedVariablesPerCharacter: LoremasterLevelingGuidesCharDB
 ## X-License: GPL-3.0-only

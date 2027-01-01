@@ -1711,7 +1711,7 @@ local function recoveryPair(primary, recovery)
 end
 
 local function personal(def, skips)
-	local work = { turnins = {}, accepts = {}, actions = {} }
+	local work = { turnins = {}, accepts = {}, actions = {}, quests = {} }
 	local done, unknown, total = 0, 0, 0
 	local first, deferred
 	local co = ns.Coordinator
@@ -1746,6 +1746,7 @@ local function personal(def, skips)
 						if not first or goal.t == "turnin" then completed = questDone(q) end
 						if goal.t == "turnin" and not work.turnins[q] then
 							work.turnins[q] = true
+							work.quests[#work.quests + 1] = { quest = q, done = completed }
 							total = total + 1
 							if completed then done = done + 1 elseif completed == nil then unknown = unknown + 1 end
 						elseif goal.t == "accept" then
@@ -1839,7 +1840,7 @@ function Catalog.Indicators(guideId, mode)
 	local coverage = covState((rec and rec.coverage) or (def and def.coverage))
 	return {
 		eligibility = work.eligibility, reasons = work.reasons, completion = work.completion,
-		firstGoal = work.firstGoal,
+		firstGoal = work.firstGoal, quests = work.quests,
 		warband = warbandCompletion(def, rec), coverage = coverage,
 		marker = coverage == "draft" and K.DRAFT_MARKER or nil, verified = K.VERIFIED[coverage] == true,
 	}

@@ -657,6 +657,17 @@ function Coordinator.StoryChoices()
 	return choices
 end
 
+-- The story's own itinerary, even while a Five Zones journey follows Old World below level 30.
+function Coordinator.StoryRoute(id)
+	local c = catalog()
+	if not c or type(id) ~= "string" then return end
+	local faction = c.Player().faction
+	if id == "old-world" then return K.WORLD_ROUTES[faction] end
+	if id == "five-zones" then return K.FIVE_ROUTES[faction] end
+	local path = campaignChoice(c, id, faction)
+	return path and path.routeId
+end
+
 local function starterRoute(stage, faction)
 	local start = catalog().CONSTANTS.EXILES_REACH[faction]
 	if not start then return end
@@ -1120,7 +1131,11 @@ end
 
 local function remember(s)
 	if (s.routeId or s.story) and savedMode(s) == "leveling" then
+		-- Presentation only: a direct expansion start has no inferred starter credit.
+		local started = s.story and (s.starter or s.routeId and s.routeId:match("^route:start%-")
+			or s.journey and s.journey.story == s.story and s.journey.includedStarter)
 		s.journey = { routeId = s.routeId, entryId = s.entryId, guideId = s.guideId, mode = "leveling",
+			includedStarter = started and true or nil,
 			storyOption = s.storyOption, starter = s.starter, story = s.story,
 			bridgeQuest = s.bridgeQuest, waiting = s.waiting, previewEnd = s.previewEnd,
 			skipped = s.skipped, parked = s.parked }

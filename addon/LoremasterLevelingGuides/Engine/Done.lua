@@ -407,6 +407,38 @@ local function located(ctx, key, goal, t, r)
 end
 
 local KRAKEN_DOCK = { t = "goto", map = 84, x = 18.6, y = 26.2, text = "Stormwind Harbor: the Kraken" }
+local OUTLAND_INTRO = {
+	Alliance = { quest = 60120, mage = "Honor Hold Mage", location = "the Wizard's Sanctum in Stormwind's Mage District", city = "Stormwind" },
+	Horde = { quest = 60123, mage = "Thrallmar Mage", location = "Pathfinder's Den, the Orgrimmar portal room", city = "Orgrimmar" },
+}
+
+local function outlandTrip(ctx, key, goal, chromie, intro, r)
+	-- The portal objective and the landing can arrive in separate updates.
+	r.done = latch(ctx, key, Compat.GetPlayerMapId() == goal.map)
+	if r.done then return end
+
+	local quest = intro.quest
+	local cue = { quest = quest }
+	r.travelCue, r.liveOnly = cue, true
+	local on, completed = QS.IsOnQuest(quest), QS.IsCompleted(quest)
+	local objectives = on == true and QS.Objectives(quest)
+	local mage = objectives and objectives[1]
+	if completed == true or (mage and mage.finished == true) then
+		cue.title = "Go through the Dark Portal"
+		cue.map = on == true and 17 or nil
+		r.direction = "Cross the Dark Portal in the Blasted Lands to Outland, not Draenor."
+	elseif on == false and completed == false then
+		cue.title = "Accept Burning Crusade: To Outland!"
+		r.entrance = { t = "goto", map = chromie.map, x = chromie.x, y = chromie.y, text = cue.title }
+		r.direction = "Accept the quest from Chromie at the " .. intro.city .. " Embassy."
+	elseif mage and mage.finished == false then
+		cue.title, cue.map = "Talk to the " .. intro.mage, chromie.map
+		r.direction = "Find the " .. intro.mage .. " in " .. intro.location .. "."
+	else
+		cue.title = "Follow Burning Crusade: To Outland!"
+		r.direction = "Check your quest log. Speak to the " .. intro.mage .. " in " .. intro.location .. ", then follow the quest to Outland."
+	end
+end
 
 local function northrendOffer()
 	local ok, count = Api.Call("GetNumAutoQuestPopUps")
@@ -447,6 +479,10 @@ function P.goalState(ctx, step, goal, gi)
 			return r
 		elseif not gate.active then
 			r.blocked = true
+			return r
+		elseif startsAtChromie and guide.expansion == "burning-crusade" and OUTLAND_INTRO[guide.faction]
+			and step == guide.steps[2] and goal.map == 100 then
+			outlandTrip(ctx, key, goal, guide.steps[1].goals[1], OUTLAND_INTRO[guide.faction], r)
 			return r
 		elseif campaign and step == guide.steps[#guide.steps] then
 			r.done = ctx.reached and Engine.AtLanding(goal)

@@ -245,7 +245,7 @@ function P.travelPhase(step)
 end
 
 local function goalView(goal, gs, gi, phase, map)
-	local text = gs.objective or P.goalText(goal)
+	local text = gs.travelCue and gs.travelCue.title or gs.objective or P.goalText(goal)
 	if gs.pendingTurnIn and not gs.objective and goal.title then text = displayTitle(goal.title) end
 	local unplaced = gs.liveOnly or (goal.t == "turnin" and (gs.pendingTurnIn or gs.tracker))
 	local location = gs.entrance or gs.interaction or (unplaced and {} or goal)
@@ -256,7 +256,7 @@ local function goalView(goal, gs, gi, phase, map)
 		text = text .. " (Warband: " .. status .. ")"
 	end
 	return {
-		index = gi, quest = goal.quest, t = gs.objective and "complete" or goal.t, text = text, done = gs.done == true, optional = goal.optional == true,
+		index = gi, quest = gs.travelCue and gs.travelCue.quest or goal.quest, t = gs.objective and "complete" or goal.t, text = text, done = gs.done == true, optional = goal.optional == true,
 		manual = gs.manual == true, unknown = gs.unknown == true, blocked = gs.blocked == true,
 		accountCredit = gs.accountCredit,
 		objectiveIndex = goal.oi or (gs.tasks and #gs.tasks == 1 and gs.tasks[1].objectiveIndex or nil),
@@ -314,6 +314,7 @@ function Engine.GetStepView(index)
 			note = "Speak to Takrik Ragehowl at the shrine.", targets = { "Takrik Ragehowl" },
 			goals = { goalView(rec.shrine, {}, 1) } }
 	end
+	local title = P.stepTitle(step)
 	local note, targetName, targets, travelZone = step.note, nil, {}, nil
 	if phase == "arrival" and rec.goals[1].done then note = nil end
 	if active then
@@ -349,6 +350,8 @@ function Engine.GetStepView(index)
 					first = false
 					if gs.tracker then
 						note = nil
+					elseif gs.travelCue then
+						title, note = gs.travelCue.title, gs.direction
 					elseif goal.t == "goto" and gs.entrance and gs.direction then
 						note, goals[gi].text = gs.direction, gs.entrance.text
 					elseif trip and goal.t == "turnin" and phase == "departure" then
@@ -386,7 +389,7 @@ function Engine.GetStepView(index)
 	-- undo it, not a prerequisite-dependent quest or a second registration.
 	local deferred = rec.skipped == "dependency" or rec.skipped == "manual" and not P.cache.ctx.gs.manual[rec.key]
 	return {
-		index = index, key = rec.key, title = P.stepTitle(step), note = note, targetName = targetName, targets = targets, state = rec.state,
+		index = index, key = rec.key, title = title, note = note, targetName = targetName, targets = targets, state = rec.state,
 		skipped = deferred and "manual" or rec.skipped, deferred = deferred or nil,
 		connector = step.connector == true, optionalGroup = step.optionalGroup, travelZone = travelZone,
 		credits = step.credits, goals = goals,
@@ -461,6 +464,22 @@ end
 local function conflicts(cache, goal, destination)
 	local link = conflictsFor(cache)[goal.quest]
 	return (goal.closedBy and #goal.closedBy > 0) or (link and link ~= destination)
+end
+
+-- The live step can deliberately route a local breadcrumb before its destination.
+-- Cross-map referrals stay with the starter rules. Keep the veto for a
+-- destination already taken, finished or set aside.
+local function liveCrumb(cache, step, goal)
+	local link = conflictsFor(cache)[goal.quest]
+	if type(link) ~= "table" or (goal.closedBy and #goal.closedBy > 0) or not goal.map then return end
+	local finish
+	for _, g in ipairs(step.goals) do
+		if g.t == "turnin" and g.quest == goal.quest then finish = g end
+	end
+	if not finish or finish.map ~= goal.map then return end
+	local id, qs = link.quest, ns.QuestState
+	if cache.ctx.gs.skipq[id] or Engine.IsQuestSkipped(id) then return end
+	if qs.IsOnQuest(id) == false and qs.IsCompleted(id) == false and qs.ReadyForTurnIn(id) == false then return link end
 end
 
 local function eligibleOffer(cache, goal, state, destination)
@@ -563,7 +582,8 @@ local function candidates(kind, giverId, source, eligible, requested, offered)
 			-- A verified NPC page can supersede a historical contact ID. It
 			-- cannot turn an item or object interaction into an NPC offer.
 			local live = chapters and offered[id] and not contact.object and not goal.object and not goal.item
-			local referral = view == cache and i == cache.live and gi == 1 and destination
+			local referral = view == cache and i == cache.live and gi == 1 and goal.t == "accept"
+				and (destination or liveCrumb(cache, step, goal))
 			if goal.t == kind and (not requested or id == requested) and not seen[id]
 				and (not view.guide or view.wanted[id])
 				and (live or not view.guide and matchesGiver(contact, giverId, source))

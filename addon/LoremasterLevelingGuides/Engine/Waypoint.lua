@@ -6,6 +6,7 @@
 
 local _, ns = ...
 local Api = ns.Api
+local Compat = ns.Compat
 local MSG = ns.MSG
 local Engine = ns.Engine
 local P = Engine.Own
@@ -55,6 +56,26 @@ end
 local function signature(wp)
 	if not wp then return "" end
 	return table.concat({ wp.stepKey, wp.goalIndex, wp.map, wp.x, wp.y, wp.t, wp.text, wp.r, wp.search and "search" or "" }, "|")
+end
+
+local function travelQuestPoint(cue, audit)
+	if not cue.map then return end
+	local playerMap = Compat.GetPlayerMapId()
+	local lookup = Compat.GetParentMap(playerMap) == cue.map and playerMap or cue.map
+	local point = Compat.NextQuestWaypoint(cue.quest, lookup, audit)
+	if audit then audit.lookupMap = lookup end
+	-- A quest-wide lookup can still return a pin for the other leg.
+	if not point or (point.map ~= cue.map and Compat.GetParentMap(point.map) ~= cue.map) then
+		point = Compat.QuestMapPin(cue.quest, lookup, audit)
+	end
+	if point and (point.map == playerMap or P.distance(point.map, point.x, point.y) ~= nil) then
+		point.t, point.text = "goto", cue.title
+		if audit then
+			audit.liveMap, audit.liveX, audit.liveY = point.map, point.x, point.y
+			audit.selected = "blizzard"
+		end
+		return point
+	end
 end
 
 -- Never borrow a later quest action's pin for the current one.
@@ -118,7 +139,7 @@ function P.actionWaypoint(rec, step, i, audit)
 			local departure = phase == "departure" and trip
 			if audit then
 				audit.questId, audit.action, audit.goalIndex, audit.objectiveIndex =
-					goal.quest, task and "complete" or goal.t, gi, gs.objectiveIndex or goal.oi
+					gs.travelCue and gs.travelCue.quest or goal.quest, task and "complete" or goal.t, gi, gs.objectiveIndex or goal.oi
 				audit.phase, audit.phaseMap = phase, localMap
 				if phase or goal.t == "goto" or goal.escort then audit.travel = true end
 				if placed(goal) then
@@ -138,6 +159,12 @@ function P.actionWaypoint(rec, step, i, audit)
 				end
 				return wpOf(rec, gs.entrance, i, gi, false)
 			end
+			if gs.travelCue then
+				local point = travelQuestPoint(gs.travelCue, audit)
+				if point then return wpOf(rec, point, i, gi, false) end
+				if audit then audit.reason = "no-destination" end
+				return nil
+			end
 			if gs.interaction then
 				if audit then audit.action, audit.selected = gs.interaction.t, "guide" end
 				return wpOf(rec, gs.interaction, i, gi, false)
@@ -151,7 +178,11 @@ function P.actionWaypoint(rec, step, i, audit)
 			local returnTrip = not authored and gs.tracker == false
 			if (task or returnTrip or phase) and ns.QuestState.IsOnQuest(goal.quest) == true then
 				local map = localMap or ns.Compat.GetPlayerMapPosition()
-				if not authored or gs.multiple or (map and map ~= goal.map) then
+				-- A reviewed local stop can be more useful than a quest-wide pin for another task.
+				local spot = task and authored and goal.spots and #goal.spots == 1 and goal.spots[1]
+				local fixed = spot and spot.r == 0 and spot.x == goal.x and spot.y == goal.y
+					and (map or Compat.GetPlayerMapId()) == goal.map
+				if not fixed and (not authored or gs.multiple or (map and map ~= goal.map)) then
 					if audit then audit.lookupMap = map end
 					local point = ns.Compat.NextQuestWaypoint(goal.quest, map, audit)
 					-- The world map's own quest marker: the objective area while working, the "?" once ready.
