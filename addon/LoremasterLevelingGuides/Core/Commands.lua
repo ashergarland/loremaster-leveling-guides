@@ -59,5 +59,5 @@ Commands.Register("diag", function()
 end, "client build, locale, faction and API probes")
 
 _G["SLASH_" .. Constants.SLASH_KEY .. "1"] = SLASH
-_G.SlashCmdList = _G.SlashCmdList or {}
-_G.SlashCmdList[Constants.SLASH_KEY] = function(message) Commands.Run(message) end
+-- Never assign SlashCmdList itself: that taints it, and Blizzard blocks /target macros that read it.
+SlashCmdList[Constants.SLASH_KEY] = function(message) Commands.Run(message) end
